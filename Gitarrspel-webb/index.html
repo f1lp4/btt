@@ -181,9 +181,6 @@ body.front header{display:none}
 .paper::before{content:"";position:absolute;left:18px;top:0;bottom:0;width:20px;background:radial-gradient(circle,#0d0a08 6px,transparent 7px) 0 20px/20px 80px repeat-y}
 .paper h2{position:absolute;top:8px;left:90px;right:20px;margin:0;font:700 46px 'Segoe Print','Ink Free',cursive;color:#1c1c1c;transform:rotate(-2deg)}
 .paper .doodle{position:absolute;right:24px;bottom:70px;width:150px;opacity:.85;transform:rotate(8deg);filter:grayscale(.2) contrast(1.1)}
-.paper .inst-app{position:absolute;top:22px;right:20px;font:700 15px 'Segoe Print','Ink Free',cursive;background:none;border:2px solid #1f5fd1;border-radius:8px;color:#1f5fd1;padding:3px 10px;cursor:pointer}
-.paper .inst-app:hover{background:#1f5fd1;color:#fff}
-[hidden].inst-app,#instBtn[hidden],body.playing #instBtn{display:none}
 .paper ol{list-style:none;margin:18px 0 0;padding:0}
 .paper li{font-size:30px;line-height:76px;cursor:pointer;text-transform:uppercase;letter-spacing:1px}
 .paper li .no{color:#c2121f;margin-right:14px}
@@ -473,7 +470,6 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
   <select id="micDev" style="max-width:220px" title="Choose microphone"><option value="">Default microphone</option></select>
   <button class="btn" id="micBtn">Start mic</button>
   <button class="btn" id="fsBtn" title="Fullscreen">⛶</button>
-  <button class="btn" id="instBtn" title="Install Born to Try as an app with its own icon and window" hidden>⬇ Install app</button>
   <!-- lektioner längst till höger, långt från 🎬 (lätt att trycka fel) -->
   <button class="btn" id="tutBtn" title="Most viewed guitar lessons for this song on YouTube (opens in a new tab)">🎓 Lessons</button>
 </header>
@@ -489,7 +485,6 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 <section class="screen" id="scrMenu">
   <div class="paper">
     <h2>Born to Try</h2>
-    <button class="inst-app" id="instMenu" hidden>⬇ Install app</button>
     <ol id="menuList">
       <li data-go="scrCareer"><span class="no">1.</span>Career</li><div class="sub">Play your way from the campfire to the arena</div>
       <li data-go="scrLib"><span class="no">2.</span>Library</li><div class="sub">Practice any song or exercise, no crowd</div>
@@ -3433,23 +3428,6 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape' && ['scrCareer', 'scrLib', 'scrTune', 'scrTest'].includes(scr)) goMenu();
   else if (e.key === 'Escape' && scr === 'scrCareerEdit' && !e.target.matches('input')) { renderCareer(); show('scrCareer'); }
 });
-// ---- installera som app (webbversionen) ----
-// Chrome/Edge skickar beforeinstallprompt när sidan går att installera. Övriga (Safari m.fl.) får en kort anvisning från menyn.
-// Den lokala versionen (port 53112) kräver sin server och har eget startprogram, så där visas ingen knapp.
-let instEvt = null;
-const isApp = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches && !document.fullscreenElement || navigator.standalone === true;
-const canInst = location.port !== '53112' && location.protocol !== 'file:';
-function drawInst(){ $('#instMenu').hidden = !canInst || isApp(); $('#instBtn').hidden = !canInst || isApp() || !instEvt; }
-async function installApp(){
-  if (instEvt) { const e = instEvt; instEvt = null; drawInst(); e.prompt(); await e.userChoice; return; }
-  alert('Install from the browser menu:\n\nEdge: ⋯ > More tools > Apps > Install this site as an app\nChrome: ⋮ > Cast, save and share > Install page as app\nSafari on iPad/iPhone: Share > Add to Home Screen\nSafari on Mac: File > Add to Dock\n\nAlready installed? Look for BtT in the Start menu.');
-}
-if (canInst) {
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEvt = e; drawInst(); });
-  addEventListener('appinstalled', () => { instEvt = null; drawInst(); $('#instMenu').hidden = true; });
-}
-$('#instBtn').onclick = $('#instMenu').onclick = installApp;
-drawInst();
 goTitle();
 requestAnimationFrame(loop);
 </script>
