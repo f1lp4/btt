@@ -995,6 +995,45 @@ function songForLevel(text, L){
 }
 function levelsWithArr(text){ return splitArr(text).blocks.flatMap(b => b.levels); }
 
+// Tak på ackordbyten: delar låten i rutor om `step` taktslag och behåller det ackord som täcker mest av varje ruta.
+// Lika långt: det som börjar först. Hål (paus) lämnas tomma. Intilliggande rutor med samma ackord slås ihop.
+function chordGrid(evs, step, total){
+  const out = [], n = Math.ceil((total || Math.max(0, ...evs.map(e => e.endB))) / step - 1e-9);
+  for (let k = 0; k < n; k++) {
+    const a = k*step, b = Math.min((k + 1)*step, total || Infinity), cov = new Map();
+    for (const e of evs) {
+      const o = Math.min(b, e.endB) - Math.max(a, e.startB);
+      if (o > 1e-6) { const c = cov.get(e.chord) || {o: 0, first: e.startB}; c.o += o; c.first = Math.min(c.first, e.startB); cov.set(e.chord, c); }
+    }
+    if (!cov.size) continue;
+    let best = null;
+    cov.forEach((c, name) => { if (!best || c.o > best.o + 1e-6 || (Math.abs(c.o - best.o) < 1e-6 && c.first < best.first)) best = {name, o: c.o, first: c.first}; });
+    const last = out[out.length - 1];
+    if (last && last.chord === best.name && Math.abs(last.endB - a) < 1e-6) last.endB = b;
+    else out.push({chord: best.name, startB: a, endB: b});
+  }
+  return out;
+}
+
+// Som chordGrid, men rör bara körningar av på varandra följande ackord kortare än `min` taktslag.
+// Längre ackord behåller sin tid (upptakter flyttas inte). Varje körning delas i rutor om `min` slag.
+function chordShortRuns(evs, min, total){
+  const out = [], short = e => e.endB - e.startB < min - 1e-6;
+  let i = 0;
+  while (i < evs.length) {
+    if (!short(evs[i])) { out.push({...evs[i]}); i++; continue; }
+    let j = i + 1;
+    while (j < evs.length && short(evs[j]) && Math.abs(evs[j].startB - evs[j-1].endB) < 1e-6) j++;
+    const a = evs[i].startB, b = evs[j-1].endB;
+    const run = evs.slice(i, j).map(e => ({chord: e.chord, startB: e.startB - a, endB: e.endB - a}));
+    chordGrid(run, min, b - a).forEach(e => out.push({chord: e.chord, startB: e.startB + a, endB: e.endB + a}));
+    i = j;
+  }
+  const res = [];   // slå ihop intilliggande lika ackord
+  out.forEach(e => { const l = res[res.length-1]; if (l && l.chord === e.chord && Math.abs(l.endB - e.startB) < 1e-6) l.endB = e.endB; else res.push(e); });
+  return res;
+}
+
 // Gör en version av låten för vald nivå
 function buildLevel(base, LL, explicit){
   const song = {...base, sections: base.sections.map(s => ({...s}))};
@@ -1025,18 +1064,12 @@ function buildLevel(base, LL, explicit){
       if (e) push({chord: e.chord, startB: s, endB: s + B});
     }
   } else if (L === 1) {
-    evs.forEach(e => {
-      const last = out[out.length-1];
-      if (last && e.endB - e.startB < 2 - 1e-6 && Math.abs(last.endB - e.startB) < 1e-6) last.endB = e.endB;
-      else push(e);
-    });
+    // Easy: tak på ackordbyten – högst ett ackord per 2 taktslag (ett per takt i 3/4 och 2/4).
+    // Ackordet som klingar längst i varje ruta behålls, inte det som råkar stå först.
+    chordGrid(evs, B >= 4 ? 2 : B, base.totalBeats).forEach(e => out.push(e));
   } else if (L === 2) {
-    // Medium: genomgångsackord kortare än ett slag slås ihop med ackordet före (Hard/Expert har alla)
-    evs.forEach(e => {
-      const last = out[out.length-1];
-      if (last && e.endB - e.startB < 1 - 1e-6 && Math.abs(last.endB - e.startB) < 1e-6) last.endB = e.endB;
-      else out.push({...e});
-    });
+    // Medium: ackord kortare än ett slag blir ett ackord per slag (längst klingande vinner); övriga behåller sin tid
+    chordShortRuns(evs, 1, base.totalBeats).forEach(e => out.push(e));
   } else evs.forEach(e => out.push(e));
   song.events = LL === 0 ? out : out.concat(notes);
   const slots = B*2;
