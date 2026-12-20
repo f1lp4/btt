@@ -647,7 +647,7 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 <script src="songs-gh.js?v=9"></script>
 <script src="songs-barn.js?v=1"></script>
 <script src="songs-tips.js?v=10"></script>
-<script src="songs-ug.js?v=4"></script>
+<script src="songs-ug.js?v=5"></script>
 <script src="songs-ug2.js?v=1"></script>
 <script src="songs-el.js?v=3"></script>
 <script src="songs-sp.js?v=1"></script>
@@ -1736,13 +1736,19 @@ function bothOf(text, L){
   if (L < 4) return null;
   let exp = songForLevel(text, 5), auto = false;
   const base = parseChart(text);
+  // Expert-tabben har annan capo än ackorden (t.ex. Expert utan capo): Hard använder då sin egen @Hard-tabb, om den har ackordens capo
+  if (L === 4 && exp.hasNotes && exp.capo !== base.capo && splitArr(text).blocks.some(b => b.levels.includes(4))) {
+    const h = songForLevel(text, 4); if (h.hasNotes && h.capo === base.capo) exp = h;
+  }
   if (!exp.hasNotes && cur && cur.autoTab && cur.entry.text === text) {   // ingen egen tabb: den automatiska (osäker)
     const header = splitArr(text).common.filter(l => { const t = l.trim(); return isHdr(t); });
     exp = parseChart(header.concat(cur.autoTab.split('\n')).join('\n')); auto = true;
   }
-  if (!exp.hasNotes || Math.abs(exp.totalBeats - base.totalBeats) > 1e-6 || exp.capo !== base.capo || exp.tuning !== base.tuning) return null;
+  if (!exp.hasNotes || Math.abs(exp.totalBeats - base.totalBeats) > 1e-6 || exp.tuning !== base.tuning || exp.capo > base.capo) return null;
+  // tabb utan capo (eller lägre capo) än ackordschemat: ackorden flyttas upp så att de klingar lika
+  const shift = base.capo - exp.capo;
   const B = base.beats, hasCh = new Set(exp.events.filter(e => e.type !== 'note').map(e => Math.floor(e.startB/B + 1e-6)));
-  const add = base.events.filter(e => e.type !== 'note' && !hasCh.has(Math.floor(e.startB/B + 1e-6))).map(e => ({chord: e.chord, startB: e.startB, endB: e.endB}));
+  const add = base.events.filter(e => e.type !== 'note' && !hasCh.has(Math.floor(e.startB/B + 1e-6))).map(e => ({chord: shift ? transposeChord(e.chord, shift) : e.chord, startB: e.startB, endB: e.endB}));
   if (!add.length) return null;
   const s = {...exp, events: exp.events.map(e => ({...e})).concat(add), level: L, both: true, autoTab: auto,
     arrangement: auto ? 'Chords + tabs (tab made automatically from the recording – may be wrong)' : 'Chords + tabs'};
