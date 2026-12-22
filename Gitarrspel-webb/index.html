@@ -52,6 +52,7 @@ details.fold>summary:hover{color:var(--text,#e8eaed)}
 .keys{position:fixed;left:0;right:0;bottom:0;padding:5px 12px;font-size:12px;color:var(--muted);background:rgba(12,14,17,.92);border-top:1px solid var(--line);text-align:center;z-index:5}
 #scrPlay{padding-bottom:34px}
 @media(pointer:coarse){.keys{display:none}}
+.spel :is(#ytFold,#tmBtn,#recBtn,#doneBtn,#newSong,#ceOpen,.red){display:none!important}
 /* videon ligger som bakgrund bakom banan (som SingStar), nedtonad och inte klickbar – spelet styr den */
 #ytWrap{position:absolute;inset:0;z-index:0;opacity:.35;pointer-events:none;overflow:hidden;background:#000;display:none}
 #ytWrap.on{display:block}
@@ -453,7 +454,7 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
     </details>
     <details class="pop"><summary title="Song info and shortcuts">ⓘ</summary>
     <div class="panel"><div class="help" id="playNote" style="margin-top:0"></div>
-      <div class="help"><kbd>Space</kbd> start/pause · <kbd>R</kbd> restart · <kbd>T</kbd> first chord / chorus (sync) · <kbd>[</kbd> <kbd>]</kbd> chords one beat earlier / later · <kbd>Esc</kbd> back</div></div>
+      <div class="help"><kbd>Space</kbd> start/pause · <kbd>R</kbd> restart · <span class="red"><kbd>T</kbd> first chord / chorus (sync) · <kbd>[</kbd> <kbd>]</kbd> chords one beat earlier / later · </span><kbd>Esc</kbd> back</div></div>
     </details>
     <button class="btn" id="toTune" title="Tune guitar">Tune</button>
     <button class="btn primary" id="startBtn">Start</button>
@@ -643,13 +644,13 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 
 <!-- ?v= byts när låtfilerna ändras, så att webbläsaren inte visar en gammal version -->
 <script src="songs.js?v=4"></script>
-<script src="songs-lib.js?v=22"></script>
-<script src="songs-gh.js?v=10"></script>
+<script src="songs-lib.js?v=23"></script>
+<script src="songs-gh.js?v=11"></script>
 <script src="songs-barn.js?v=2"></script>
-<script src="songs-tips.js?v=11"></script>
+<script src="songs-tips.js?v=12"></script>
 <script src="songs-ug.js?v=7"></script>
-<script src="songs-ug2.js?v=3"></script>
-<script src="songs-el.js?v=4"></script>
+<script src="songs-ug2.js?v=4"></script>
+<script src="songs-el.js?v=5"></script>
 <script src="songs-sp.js?v=2"></script>
 <script src="songs-sp2.js?v=5"></script>
 <script src="tutorials/ovningar.js?v=2"></script>
@@ -708,6 +709,10 @@ const SHAPES = {
   'C#dim':{f:'x4565x',g:'x1324x'}, 'D#dim':{f:'x6787x',g:'x1324x'}, 'Bdim':{f:'x2343x',g:'x1324x'}, 'Bb6':{f:'x13333',g:'x13333'}, 'D7sus4':{f:'xx0213',g:'xx0214'}, 'B7sus4':{f:'x24252',g:'x13141'}, 'Bsus4':{f:'x24452',g:'x12341'}, 'C6':{f:'x32213',g:'x32214'},
   'D6add9':{f:'200200',g:'100200'}, 'Em9':{f:'022032',g:'012043'}
 };
+// Spelläge: webbversionen (iPhone/iPad) är bara till för att spela. Allt som ändrar låtar, scheman och synk är dolt och avstängt.
+// Datorn (localhost) har redigeringen kvar. ?spela i adressen provar spelläget på datorn.
+const SPEL = !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || /[?&]spela\b/.test(location.search);
+if (SPEL) document.body.classList.add('spel');
 const QUAL = {'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'maj7':[0,4,7,11],'sus2':[0,2,7],'sus4':[0,5,7],'add9':[0,2,4,7],'6':[0,4,7,9],'5':[0,7],'dim':[0,3,6],'m6':[0,3,7,9],'7sus4':[0,5,7,10],'9':[0,4,7,10,2]};
 
 // Rookie (under Beginner) och Master (över Expert) tillkom senare. arrOf(L) ger den gamla arrangemangsnivån 0–4.
@@ -1853,6 +1858,7 @@ $('#careerLevel').onchange = () => { store.set('careerLevel', parseInt($('#caree
 const SYNK = (() => {
   let fil = {};
   try { const x = new XMLHttpRequest(); x.open('GET', 'synk.json?' + Date.now(), false); x.send(); if (x.status === 200) fil = JSON.parse(x.responseText || '{}'); } catch {}
+  if (SPEL) return fil;   // synken kommer alltid från spelets fil
   const lokalt = store.get('yt', {}); let nytt = false;
   for (const [id, v] of Object.entries(lokalt)) if (!fil[id]) { fil[id] = v; nytt = true; }
   if (nytt) { const ny = {}; for (const id of Object.keys(lokalt)) if (fil[id] === lokalt[id]) ny[id] = lokalt[id]; setTimeout(() => postSynk(ny), 0); }
@@ -1860,9 +1866,9 @@ const SYNK = (() => {
   return fil;
 })();
 // Skickar bara de låtar som ändrats; servern slår ihop dem med filen (en annan flik eller analysverktyget kan ha ändrat andra låtar).
-function postSynk(changed){ fetch('api/synk', {method:'POST', headers:{'Content-Type':'application/json', 'X-Merge': '1'}, body: JSON.stringify(changed)}).catch(() => {}); }
+function postSynk(changed){ if (SPEL) return; fetch('api/synk', {method:'POST', headers:{'Content-Type':'application/json', 'X-Merge': '1'}, body: JSON.stringify(changed)}).catch(() => {}); }
 function ytSettings(id){ return SYNK[id] || {}; }
-function saveYt(id, patch){ SYNK[id] = {...(SYNK[id]||{}), ...patch}; store.set('yt', SYNK); postSynk({[id]: SYNK[id]}); }
+function saveYt(id, patch){ if (SPEL) return; SYNK[id] = {...(SYNK[id]||{}), ...patch}; store.set('yt', SYNK); postSynk({[id]: SYNK[id]}); }
 
 function openSong(entry, venue){ openTuner(entry, venue || null); }
 
@@ -1905,7 +1911,7 @@ function startPlay(entry, venue){
   document.querySelectorAll('.scoreOnly').forEach(x => x.style.display = venue ? '' : 'none');
   $('#ytUrl').value = base.youtube || '';
   $('#offset').value = base.offset.toFixed(2);
-  const id = ytId(base.youtube);
+  const id = SPEL && !ys.synced ? null : ytId(base.youtube);   // spelläge: en video utan synk går inte att rätta där, så låten går med metronom
   $('#mode').value = id ? 'yt' : 'metro';
   $('#mode').querySelector('[value=yt]').disabled = !id;
   updateYtFold(true);
@@ -2869,12 +2875,13 @@ function songCard(s){
     <div class="chords">${sg.chords.length ? 'Chords: ' + sg.chords.join(', ') + ' · ' : ''}${bpmTxt(sg)} bpm</div>
     ${bestTxt ? `<div class="chords">Best: ${bestTxt}</div>` : ''}
     ${sg.note ? `<div class="chords">${esc(sg.note)}</div>` : ''}
-    <div class="row"><button class="btn primary small">Play</button><button class="btn small">Edit</button></div>`;
+    <div class="row"><button class="btn primary small">Play</button><button class="btn small red">Edit</button></div>`;
   const [play, edit] = d.querySelectorAll('button');
   play.onclick = () => openSong(s, null); edit.onclick = () => openEdit(s);
   return d;
 }
 function renderLib(){
+  if (SPEL) lib.done = '';
   store.set('lib', lib);
   const all = allSongs(), ex = all.filter(isEx), songs = all.filter(s => !isEx(s));   // allSongs är redan sorterad lättast → svårast
   const chip = (on, txt, data) => `<button class="btn small${on ? ' primary' : ''}" ${data}>${txt}</button>`;
@@ -2883,7 +2890,7 @@ function renderLib(){
     ctl += `<span class="sep"></span><label class="muted">Sort by</label><select id="libSort">
       <option value="level">Difficulty</option><option value="artist">Artist</option><option value="genre">Genre</option><option value="title">Title</option></select>
       <span class="sep"></span>` + chip(!lib.gt, 'All guitars', 'data-gt=""') + chip(lib.gt === 'akustisk', `🪕 Acoustic (${songs.filter(s => guitarOf(s) === 'akustisk').length})`, 'data-gt="akustisk"') + chip(lib.gt === 'el', `⚡ Electric (${songs.filter(s => guitarOf(s) === 'el').length})`, 'data-gt="el"') +
-      `<span class="sep"></span>` + chip(!lib.done, 'All', 'data-done=""') + chip(lib.done === 'ja', `✅ Done (${songs.filter(s => isDone(s.id)).length})`, 'data-done="ja"') + chip(lib.done === 'nej', `To check (${songs.filter(s => !isDone(s.id)).length})`, 'data-done="nej"') +
+      `<span class="sep"></span>` + (SPEL ? '' : chip(!lib.done, 'All', 'data-done=""') + chip(lib.done === 'ja', `✅ Done (${songs.filter(s => isDone(s.id)).length})`, 'data-done="ja"') + chip(lib.done === 'nej', `To check (${songs.filter(s => !isDone(s.id)).length})`, 'data-done="nej"')) +
       `<span class="sep"></span>` + chip(!lib.genre, 'All', 'data-genre=""') +
       GENRES.map(g => [g, songs.filter(s => broadGenre(s.song) === g).length]).filter(([, n]) => n)
         .map(([g, n]) => chip(lib.genre === g, `${g} (${n})`, `data-genre="${g}"`)).join('');
@@ -2984,6 +2991,7 @@ function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt
 
 let editing = null;
 function openEdit(entry){
+  if (SPEL) return;
   editing = entry;
   $('#editText').value = entry ? entry.text : `title: New song\nartist: \ngenre: \nbpm: 80\nbeats: 4\ntuning: Standard\ncapo: 0\nstrum: D.D.DUDU\nyoutube: \noffset: 0\n[Verse]\n| G | C | D | G |`;
   $('#editDelete').textContent = entry?.builtin ? 'Restore original' : 'Delete';
@@ -3105,7 +3113,7 @@ function syncNow(){
 }$('#offMinus').onclick = () => setOffset(cur.base.offset - 0.1);
 $('#offPlus').onclick = () => setOffset(cur.base.offset + 0.1);
 // Grovjustering: flytta hela schemat ett taktslag (först synka träffen på ett slag med T, sedan ett slag fel åt ena hållet rättas här)
-function beatShift(dir){ if (!cur) return; const bb = bOf(cur.song, songTime()), b = (tOf(cur.song, Math.floor(bb) + 1) - tOf(cur.song, Math.floor(bb))) * (cur.base.stretch || 1); setOffset(cur.base.offset + dir*b); G.fb = {text: `Chords moved 1 beat ${dir > 0 ? 'later' : 'earlier'} (${(dir*b).toFixed(2)} s)`, dur: 2.5, at: performance.now(), color: '#3ccf7a'}; }
+function beatShift(dir){ if (!cur || SPEL) return; const bb = bOf(cur.song, songTime()), b = (tOf(cur.song, Math.floor(bb) + 1) - tOf(cur.song, Math.floor(bb))) * (cur.base.stretch || 1); setOffset(cur.base.offset + dir*b); G.fb = {text: `Chords moved 1 beat ${dir > 0 ? 'later' : 'earlier'} (${(dir*b).toFixed(2)} s)`, dur: 2.5, at: performance.now(), color: '#3ccf7a'}; }
 $('#offBeatM').onclick = () => beatShift(-1);
 $('#offBeatP').onclick = () => beatShift(1);
 
@@ -3117,7 +3125,7 @@ $('#offBeatP').onclick = () => beatShift(1);
 function tmLinear(){ const s = cur.song, n = Math.ceil(s.totalBeats) + 4*s.beats; return Array.from({length: n + 1}, (_, i) => tOf(s, i)); }
 function tmVideoNow(){ const st = cur.base.stretch || 1; return player && ytReady && ytId(cur.base.youtube) ? ytTime() : cur.base.offset + songTime()*st; }
 function tmToggle(){
-  if (!cur) return;
+  if (!cur || SPEL) return;
   if (TM) { tmExit(); return; }
   if (G.running && !G.paused) startOrPause();
   TM = {view: tmVideoNow(), pps: 150, sel: null, lyrFollow: store.get('tmLyrFollow', true), undo: [], playing: false, drag: null, env: null};
@@ -3494,7 +3502,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'Escape') leavePlay();
   else if (e.code === 'KeyE') tmToggle();
   else if (TM) return;   // redigeringsläget har egna tangenter (se tmKey)
-  else if (e.code === 'KeyT' && player && ytReady && cur.song.events.length) syncNow();
+  else if (e.code === 'KeyT' && !SPEL && player && ytReady && cur.song.events.length) syncNow();
   else if (e.code === 'KeyR') restartRun();
   else if (e.code === 'BracketLeft' || e.key === '[') beatShift(-1);
   else if (e.code === 'BracketRight' || e.key === ']') beatShift(1);
