@@ -193,6 +193,13 @@ body.front header{display:none}
 .hints kbd.b{background:#2a6fd8}
 #tutBtn{display:none;margin-left:18px;background:#1d2b3a;border-color:#2a6fd8}
 body.playing #tutBtn{display:inline-block}
+#rapBtn{margin-left:auto;border-color:#b8860b;color:#f5c451}
+#rap{width:min(520px,94vw);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+#rap::backdrop{background:rgba(0,0,0,.6)}
+#rap h3{margin:0 0 6px}
+#rap .chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+#rap .chips .btn.on{background:#f5b041;color:#111;border-color:#f5b041}
+#rap textarea{width:100%;box-sizing:border-box;background:#0d1014;color:inherit;border:1px solid var(--line);border-radius:6px;padding:8px;font:16px 'Segoe UI',sans-serif;margin-bottom:12px}
 /* ackordblad (som Ultimate Guitar): text med ackorden ovanför orden */
 #sheet{position:absolute;inset:0;z-index:4;display:none;overflow:auto;background:#0d1014;padding:18px 28px 80px;font-family:'Segoe UI',sans-serif;color:#e8eaed}
 body.sheet #sheet{display:block}
@@ -360,7 +367,8 @@ body[data-scene="9"]{background:conic-gradient(from 170deg at 30% -5%,transparen
   body.playing #moreBtn{display:inline-block}
   body.playing:not(.tools) header nav,body.playing:not(.tools) header h1,body.playing:not(.tools) .sep,
   body.playing:not(.tools) #playCtl>:not(#backLib):not(#playTitle):not(#startBtn):not(#restartBtn):not(#moreBtn),
-  body.playing:not(.tools) header>:not(#playCtl):not(#micBtn):not(.meter){display:none}
+  body.playing:not(.tools) header>:not(#playCtl):not(#micBtn):not(#rapBtn):not(.meter){display:none}
+  #rapBtn .lb{display:none}
   body.playing #playTitle{max-width:none;flex:1;min-width:0}
   body.playing.tools header{position:fixed;left:0;right:0;top:0;z-index:40;background:var(--bg);max-height:85vh;overflow:auto;box-shadow:0 10px 30px rgba(0,0,0,.7);padding:8px;gap:8px}
   body.playing.tools #playCtl{order:-1;flex:1 1 100%;gap:8px}
@@ -473,7 +481,16 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
   <button class="btn" id="fsBtn" title="Fullscreen">⛶</button>
   <!-- lektioner längst till höger, långt från 🎬 (lätt att trycka fel) -->
   <button class="btn" id="tutBtn" title="Most viewed guitar lessons for this song on YouTube (opens in a new tab)">🎓 Lessons</button>
+  <!-- felrapport: sparas i analys/ på datorn, så att Claude kan läsa den och rätta låten -->
+  <button class="btn" id="rapBtn" title="Report a problem with this song">⚑<span class="lb"> Report</span></button>
 </header>
+<dialog id="rap">
+  <h3>⚑ Report a problem</h3>
+  <div class="muted" id="rapWhere"></div>
+  <div class="chips" id="rapKind"></div>
+  <textarea id="rapText" rows="4" placeholder="What is wrong? For example: the picking is late in the second verse"></textarea>
+  <div class="bar"><button class="btn primary" id="rapSend">Send</button><button class="btn" id="rapClose">Cancel</button><span class="muted" id="rapMsg"></span></div>
+</dialog>
 
 <!-- STARTSKÄRM -->
 <section class="screen" id="scrTitle">
@@ -644,14 +661,14 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 
 <!-- ?v= byts när låtfilerna ändras, så att webbläsaren inte visar en gammal version -->
 <script src="songs.js?v=4"></script>
-<script src="songs-lib.js?v=23"></script>
-<script src="songs-gh.js?v=11"></script>
+<script src="songs-lib.js?v=24"></script>
+<script src="songs-gh.js?v=12"></script>
 <script src="songs-barn.js?v=2"></script>
-<script src="songs-tips.js?v=12"></script>
-<script src="songs-ug.js?v=8"></script>
-<script src="songs-ug2.js?v=5"></script>
-<script src="songs-el.js?v=5"></script>
-<script src="songs-sp.js?v=2"></script>
+<script src="songs-tips.js?v=13"></script>
+<script src="songs-ug.js?v=9"></script>
+<script src="songs-ug2.js?v=6"></script>
+<script src="songs-el.js?v=6"></script>
+<script src="songs-sp.js?v=4"></script>
 <script src="songs-sp2.js?v=5"></script>
 <script src="tutorials/ovningar.js?v=2"></script>
 <script>
@@ -1941,8 +1958,8 @@ function bothOf(text, L){
   let exp = songForLevel(text, 5), auto = false;
   const base = parseChart(text);
   if (exp.genPick && L === 4) exp = songForLevel(text, 4);   // plockmotorn: nivåns eget (glesare) plock
-  // Expert-tabben har annan capo än ackorden (t.ex. Expert utan capo): Hard använder då sin egen @Hard-tabb, om den har ackordens capo
-  if (L === 4 && exp.hasNotes && exp.capo !== base.capo && splitArr(text).blocks.some(b => b.levels.includes(4))) {
+  // Hard använder sin egen @Hard-tabb när den finns och har ackordens capo (Expert kan ligga i ett annat läge eller sakna capo)
+  if (L === 4 && exp.hasNotes && splitArr(text).blocks.some(b => b.levels.includes(4))) {
     const h = songForLevel(text, 4); if (h.hasNotes && h.capo === base.capo) exp = h;
   }
   if (!exp.hasNotes && cur && cur.autoTab && cur.entry.text === text) {   // ingen egen tabb: den automatiska (osäker)
@@ -2483,6 +2500,9 @@ function lrcToChart(){
   const L = cur.lrc; if (!L || !L.length) return s => s;
   const st = (TM || G.mode === 'yt') ? (cur.base.stretch || 1) : 1, ly = cur.base.lyr;
   if (ly && ly.length === L.length) return s => { let k = 0; while (k + 1 < L.length && L[k+1].start <= s + 1e-6) k++; return ly[k] + (s - L[k].start)/st; };
+  // samma inspelning i videon som i texten (synk.json: lrc = videons id): radtiderna är videons tider
+  const same = (SYNK[cur.entry.id] || {}).lrc;
+  if (same && (TM || G.mode === 'yt') && (cur.base.youtube || '').includes(same)) return s => (s - (cur.base.offset || 0))/st;
   const L0 = L[0].start, vt = vocalSection(cur.song).time;
   return s => vt + (s - L0)/st;
 }
@@ -3042,6 +3062,44 @@ $('#restartBtn').onclick = restartRun;
 $('#tutBtn').onclick = () => { if (!cur) return; const q = [cur.base.artist, cur.base.title, 'guitar tutorial'].filter(Boolean).join(' ');
   if (G.running && !G.paused) startOrPause();
   window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q) + '&sp=CAM%253D', '_blank', 'noopener'); };
+// ⚑ Felrapport. På datorn sparas den som analys/rapport-….json via servern. Webbversionen har ingen server: där delas eller kopieras texten.
+const RAP = {lokal: /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), kind: new Set(), data: null};
+const RAP_KINDS = ['Chords early', 'Chords late', 'Drifts away', 'Wrong tempo', 'Wrong chords', 'Picking wrong', 'Picking missing', 'Lyrics wrong', 'Other'];
+$('#rapKind').innerHTML = RAP_KINDS.map(k => `<button class="btn small" type="button">${k}</button>`).join('');
+$('#rapKind').onclick = e => { const b = e.target.closest('.btn'); if (!b) return; const k = b.textContent; RAP.kind.has(k) ? RAP.kind.delete(k) : RAP.kind.add(k); b.classList.toggle('on', RAP.kind.has(k)); };
+$('#rapBtn').onclick = () => {
+  RAP.data = null; RAP.kind.clear(); $('#rapKind').querySelectorAll('.on').forEach(b => b.classList.remove('on')); $('#rapText').value = ''; $('#rapMsg').textContent = ''; $('#rapSend').disabled = false;
+  if (cur) {
+    const t = songTime(), beat = Math.max(0, bOf(cur.song, t)), sec = [...cur.song.sections].reverse().find(s => s.beat <= beat + .01), started = G.running && t > 0;
+    const vt = started && player && ytReady && player.getCurrentTime ? +player.getCurrentTime().toFixed(2) : null;
+    RAP.data = {id: cur.entry.id || null, title: cur.base.title, artist: cur.base.artist, level: LEVELS[+$('#level').value], started, songTime: +t.toFixed(2), videoTime: vt, bar: barAt(cur.song, beat + 1e-3) + 1, section: sec ? sec.label : '',
+      speed: $('#speed').value, mode: $('#mode').value, offset: cur.base.offset, stretch: cur.base.stretch || 1, url: cur.base.youtube || ''};
+    if (G.running && !G.paused) startOrPause();
+  }
+  const d = RAP.data;
+  $('#rapWhere').textContent = d ? `${d.title} – ${d.artist} · ${d.level}` + (d.started ? ` · bar ${d.bar}${d.section ? ' (' + d.section + ')' : ''}` : '') : 'No song open – describe which song or screen you mean.';
+  $('#rapSend').textContent = RAP.lokal ? 'Send' : navigator.share ? 'Share report' : 'Copy report';
+  $('#rap').showModal(); $('#rapText').focus();
+};
+$('#rapClose').onclick = () => $('#rap').close();
+$('#rap').onkeydown = e => e.stopPropagation();   // spelets kortkommandon ska inte lyssna medan man skriver
+$('#rapSend').onclick = async () => {
+  const text = $('#rapText').value.trim(), kind = [...RAP.kind];
+  if (!text && !kind.length) { $('#rapMsg').textContent = 'Pick a problem or write a few words.'; return; }
+  const r = {when: new Date().toISOString(), kind, text, ...(RAP.data || {}), device: navigator.userAgent};
+  if (RAP.lokal) {
+    $('#rapSend').disabled = true;
+    try {
+      const a = await fetch('api/dump/rapport-' + r.when.replace(/\D/g, '').slice(0, 17) + '-' + (r.id || 'allmant'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(r)});
+      if (!a.ok) throw 0;
+      $('#rapMsg').textContent = 'Saved ✓'; setTimeout(() => $('#rap').close(), 900);
+    } catch { $('#rapMsg').textContent = 'Could not save – is the game started from its icon?'; $('#rapSend').disabled = false; }
+    return;
+  }
+  const {device, ...kort} = r, ut = 'BtT report\n' + JSON.stringify(kort, null, 1);
+  try { if (navigator.share) await navigator.share({title: 'BtT report', text: ut}); else await navigator.clipboard.writeText(ut); $('#rapMsg').textContent = navigator.share ? 'Shared ✓' : 'Copied ✓'; }
+  catch (e) { if (e.name !== 'AbortError') $('#rapMsg').textContent = 'Could not share the report.'; }
+};
 $('#micBtn').onclick = startMic;
 $('#toTune').onclick = () => { const e = cur.entry, v = cur.venue; if (G.running && player) player.pauseVideo(); leavePlay(true); openTuner(e.song ? e : {...e, song: parseChart(e.text)}, v); };
 $('#ytLoad').onclick = () => {
