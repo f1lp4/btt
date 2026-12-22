@@ -603,7 +603,7 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
   <textarea id="editText" spellcheck="false"></textarea>
   <div class="help">
     Header lines: <code>title:</code>, <code>artist:</code>, <code>genre:</code>, <code>bpm:</code>, <code>beats:</code> (beats per bar), <code>tuning:</code> (Standard, Half step down, Drop D, Whole step down, Open G, Open D, DADGAD), <code>capo:</code> (fret, 0 = none),
-    <code>strum:</code> (strum pattern, one character per eighth note: <code>D</code> = down, <code>U</code> = up, <code>.</code> = none, e.g. <code>D.D.DUDU</code>), <code>youtube:</code>, <code>offset:</code> (seconds into the video where the first bar starts), <code>vocals:</code> (bar where the singing starts), <code>source:</code>, <code>verified:</code> (yes/no), <code>note:</code>, <code>venue:</code> (1–9), <code>boss:</code> (yes/no).
+    <code>tempochange: 105</code> / <code>meterchange: 3</code> between chord lines (new BPM / new beats per bar from the next bar), <code>strum:</code> (strum pattern, one character per eighth note: <code>D</code> = down, <code>U</code> = up, <code>.</code> = none, e.g. <code>D.D.DUDU</code>), <code>youtube:</code>, <code>offset:</code> (seconds into the video where the first bar starts), <code>vocals:</code> (bar where the singing starts), <code>source:</code>, <code>verified:</code> (yes/no), <code>note:</code>, <code>venue:</code> (1–9), <code>boss:</code> (yes/no).
     The Swedish keys (<code>titel:</code>, <code>takt:</code>, <code>stämning:</code>, <code>slag:</code>, <code>sång:</code>, <code>källa:</code>, <code>verifierad:</code>, <code>not:</code>, ja/nej) still work.<br>
     Lyrics: write <code>text: | word word | word |</code> right below a chord line – one part per bar, the words are spread evenly over the bar (<code>-</code> = bar without lyrics). Without <code>|</code> the line is spread over the bars. The lyrics are shown in a box at the bottom: the current line lit up, the previous line above and the next line below.<br>
     Write a bar between bar lines: <code>| G | D | Am | C |</code>. Several chords in one bar share it equally: <code>| C G |</code>. <code>-</code> = hold, <code>.</code> = rest, empty bar = hold.
@@ -651,7 +651,7 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 <script src="songs-ug2.js?v=3"></script>
 <script src="songs-el.js?v=4"></script>
 <script src="songs-sp.js?v=2"></script>
-<script src="songs-sp2.js?v=3"></script>
+<script src="songs-sp2.js?v=5"></script>
 <script src="tutorials/ovningar.js?v=2"></script>
 <script>
 'use strict';
@@ -705,6 +705,7 @@ const SHAPES = {
   'C#5':{f:'x466xx',g:'x134xx'}, 'G#5':{f:'466xxx',g:'134xxx'}, 'F#5':{f:'244xxx',g:'134xxx'}, 
   'Gmaj7':{f:'320002',g:'210003'}, 'Amaj7':{f:'x02120',g:'x02130'}, 'B9':{f:'x21222',g:'x21333'}, 'G#7':{f:'464544',g:'131211'}, 'Dadd9':{f:'x54230',g:'x43120'},
   'D6':{f:'xx0202',g:'xx0102'}, 'Csus4':{f:'x33011',g:'x34011'}, 'C#':{f:'x46664',g:'x13331'}, 'G7sus4':{f:'330011',g:'340011'},
+  'C#dim':{f:'x4565x',g:'x1324x'}, 'D#dim':{f:'x6787x',g:'x1324x'}, 'Bdim':{f:'x2343x',g:'x1324x'}, 'Bb6':{f:'x13333',g:'x13333'}, 'D7sus4':{f:'xx0213',g:'xx0214'}, 'B7sus4':{f:'x24252',g:'x13141'}, 'Bsus4':{f:'x24452',g:'x12341'}, 'C6':{f:'x32213',g:'x32214'},
   'D6add9':{f:'200200',g:'100200'}, 'Em9':{f:'022032',g:'012043'}
 };
 const QUAL = {'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'maj7':[0,4,7,11],'sus2':[0,2,7],'sus4':[0,5,7],'add9':[0,2,4,7],'6':[0,4,7,9],'5':[0,7],'dim':[0,3,6],'m6':[0,3,7,9],'7sus4':[0,5,7,10],'9':[0,4,7,10,2]};
@@ -832,6 +833,7 @@ function parseChart(text){
   const song = {title:'Untitled', artist:'', genre:'', bpm:80, beats:4, youtube:'', offset:0, note:'', tuning:'Standard', capo:0,
     source:'', verified:null, venue:0, boss:false, diff:null, strum:'', events:[], sections:[], lyrics:[]};
   let beat = 0, prev = null, lastBars = [], lyPtr = 0;
+  let cb = 4; const barB = [], barPat = []; let meter = false, curPat = '';   // cb = taktslag i takten just nu (ändras av taktbyte:)
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith('@')) break; // egna arrangemang per nivå hanteras i songForLevel
@@ -844,12 +846,12 @@ function parseChart(text){
       const addWords = (str, b0, span) => { const ws = str.split(/\s+/).filter(w => w && w !== '-'); ws.forEach((w, i) => ly.words.push({text: w, startB: b0 + i*span/ws.length})); };
       if (body.includes('|')) {
         const parts = body.split('|').map(s => s.trim()); if (parts[0] === '') parts.shift(); if (parts.length && parts.at(-1) === '') parts.pop();
-        parts.forEach(p => { const b0 = lastBars[lyPtr++]; if (b0 != null) addWords(p, b0, song.beats); });
+        parts.forEach(p => { const b0 = lastBars[lyPtr++]; if (b0 != null) addWords(p, b0, cb); });
       } else {
         const rest = lastBars.slice(lyPtr); lyPtr = lastBars.length;
-        if (rest.length) addWords(body, rest[0], rest.length*song.beats);
+        if (rest.length) addWords(body, rest[0], rest.length*cb);
       }
-      if (ly.words.length) { ly.startB = ly.words[0].startB; ly.endB = Math.max(...ly.words.map(w => w.startB)) + song.beats/2; song.lyrics.push(ly); }
+      if (ly.words.length) { ly.startB = ly.words[0].startB; ly.endB = Math.max(...ly.words.map(w => w.startB)) + cb/2; song.lyrics.push(ly); }
       continue;
     }
     const tabM = line.match(/^tab\s*:\s*(.*)$/i);
@@ -861,12 +863,14 @@ function parseChart(text){
       else if (k === 'artist') song.artist = v;
       else if (k === 'genre') song.genre = v;
       else if (k === 'bpm') song.bpm = parseFloat(v.replace(',', '.')) || 80;
-      else if (k === 'takt' || k === 'beats' || k === 'time') song.beats = parseInt(v) || 4;
+      else if (k === 'takt' || k === 'beats' || k === 'time') song.beats = cb = parseInt(v) || 4;
       else if (k === 'youtube') song.youtube = v;
       else if (k === 'offset') song.offset = parseFloat(v.replace(',', '.')) || 0;
       else if (k === 'not' || k === 'note') song.note = v;
       else if (k === 'slag' || k === 'strum') song.strum = v.toUpperCase().replace(/N/g, 'D').replace(/[^DU.]/g, '');
       else if (k === 'slagbyte') (song.strumAt ||= []).push({b: beat, pat: v.toUpperCase().replace(/N/g, 'D').replace(/[^DU.]/g, '')});   // nytt slagmönster från nästa takt
+      else if (k === 'tempobyte' || k === 'tempochange') { const q = parseFloat(v.replace(',', '.')); if (q > 0) (song.tempoAt ||= []).push({b: beat, bpm: q}); }   // nytt tempo från nästa takt
+      else if (k === 'taktbyte' || k === 'meterchange') { const q = parseInt(v); if (q > 0 && q <= 12 && q !== cb) { cb = q; meter = true; } }   // ny taktart från nästa takt
       else if (k === 'stämning' || k === 'stamning' || k === 'tuning') { const lv = v.toLowerCase(); const m = Object.keys(TUNINGS).find(n => n.toLowerCase() === lv || tunName(n).toLowerCase() === lv); song.tuning = m || 'Standard'; }
       else if (k === 'plock' || k === 'pick') song.pick = parsePick(v);   // plockmönster + avsnitt, se PLOCKMOTOR
       else if (k === 'capo') song.capo = parseInt(v) || 0;
@@ -891,10 +895,10 @@ function parseChart(text){
     if (bars.length && bars[bars.length-1] === '') bars.pop();
     lastBars = []; lyPtr = 0;                       // taktstarter som en följande text:-rad hänger på
     for (let r = 0; r < rep; r++) for (const bar of bars) {
-      lastBars.push(beat);
+      lastBars.push(beat); barB.push(beat);
       const toks = bar.split(/\s+/).filter(Boolean);
-      if (!toks.length) { if (prev && Math.abs(prev.endB - beat) < 1e-6) prev.endB += song.beats; beat += song.beats; continue; }
-      const len = song.beats / toks.length;
+      if (!toks.length) { if (prev && Math.abs(prev.endB - beat) < 1e-6) prev.endB += cb; beat += cb; continue; }
+      const len = cb / toks.length;
       toks.forEach((tk, i) => {
         const s = beat + i*len;
         if (tk === '-' || tk === '%') { if (prev && Math.abs(prev.endB - s) < 1e-6) prev.endB = s + len; }
@@ -910,18 +914,45 @@ function parseChart(text){
           else { prev = {chord: name, startB: s, endB: s + len}; song.events.push(prev); }
         }
       });
-      beat += song.beats;
+      beat += cb;
     }
   }
   song.totalBeats = beat;
   const slots = song.beats * 2;
   if (!song.strum) song.strum = 'D.'.repeat(song.beats);
   song.strum = song.strum.padEnd(slots, '.').slice(0, slots);
+  (song.strumAt || []).forEach(s => s.raw = s.pat);
   (song.strumAt || []).forEach(s => s.pat = (s.pat || song.strum).padEnd(slots, '.').slice(0, slots));
   song.spb = 60 / song.bpm;
+  if (meter) {   // bara låtar med taktbyte får en takttabell; alla andra räknar som förut
+    song.bars = barB.concat(beat);
+    song.barPat = barB.map((b, i) => { const n = song.bars[i+1] - b, at = (song.strumAt || []).filter(s => s.b <= b + 1e-6 && s.raw.length === n*2).pop();   // slagbyte: gäller takter av den längd det är skrivet för
+      return at ? at.raw : n === song.beats ? song.strum : defStrum(n); });
+  }
+  if (song.tempoAt) {   // schemats egen tidskarta; en uppmätt/dragen karta (tm) går före
+    const m = [0]; let k = -1, q = song.bpm;
+    for (let b = 0; b < beat; b++) { while (k + 1 < song.tempoAt.length && song.tempoAt[k+1].b <= b + 1e-6) q = song.tempoAt[++k].bpm; m.push(m[b] + 60/q); }
+    song.tm0 = m;
+  }
   finalize(song);
   return song;
 }
+// ── takter ── Låtar med taktbyte: har song.bars (varje takts första slag + slutet). Övriga: lika långa takter om song.beats.
+const defStrum = n => n === 6 ? 'D...D.D...D.' : n === 12 ? 'D.....D.....D.....D.....' : 'D.'.repeat(n);
+function barAt(song, b){   // takten (0 = första) som slaget b ligger i
+  const m = song.bars; if (!m) return Math.floor(b/song.beats + 1e-6);
+  if (b < 0) return Math.floor(b/(m[1] - m[0])); const n = m.length - 1;
+  if (b >= m[n] - 1e-6) return n + Math.floor((b - m[n])/(m[n] - m[n-1]) + 1e-6);
+  let lo = 0, hi = n; while (hi - lo > 1) { const q = (lo + hi) >> 1; if (m[q] <= b + 1e-6) lo = q; else hi = q; } return lo;
+}
+function barStart(song, k){   // första slaget i takt k
+  const m = song.bars; if (!m) return k*song.beats; const n = m.length - 1;
+  return k < 0 ? k*(m[1] - m[0]) : k > n ? m[n] + (k - n)*(m[n] - m[n-1]) : m[k];
+}
+const isBar = (song, b) => song.bars ? Math.abs(barStart(song, barAt(song, b)) - b) < 1e-6 : ((b % song.beats) + song.beats) % song.beats === 0;
+function bpmAt(song, b){ let q = song.bpm; (song.tempoAt || []).forEach(x => { if (x.b <= b + 1e-6) q = x.bpm; }); return q; }
+// tempot som visas: "82–104" när låten byter tempo (f = fart)
+function bpmTxt(song, f = 1){ const a = [song.bpm, ...(song.tempoAt || []).filter(x => !song.bars || barStart(song, barAt(song, x.b) + 1) - x.b === song.beats).map(x => x.bpm)].map(x => x*f), r = f === 1 ? x => x : Math.round, lo = r(Math.min(...a)), hi = r(Math.max(...a)); return lo === hi ? '' + lo : lo + '–' + hi; }
 function finalize(song){
   song.events.sort((a, b) => a.startB - b.startB);
   song.events.forEach(e => {
@@ -937,7 +968,7 @@ function finalize(song){
 // Tidskarta: song.tm[i] = tid (s, från slag 0) för schemats slag i, uppmätt i inspelningen (analysverktyget) eller
 // dragen för hand i redigeringsläget. Utan tidskarta: jämnt tempo (slag × 60/BPM). Före/efter kartan fortsätter tempot.
 function tOf(song, b){
-  const m = song.tm, spb = song.spb;
+  const m = song.tm || song.tm0, spb = song.spb;
   if (!m || m.length < 2) return b*spb;
   const n = m.length - 1;
   if (b <= 0) return m[0] + b*(m[1] - m[0]);
@@ -945,7 +976,7 @@ function tOf(song, b){
   const i = Math.floor(b); return m[i] + (b - i)*(m[i+1] - m[i]);
 }
 function bOf(song, t){
-  const m = song.tm, spb = song.spb;
+  const m = song.tm || song.tm0, spb = song.spb;
   if (!m || m.length < 2) return t/spb;
   const n = m.length - 1;
   if (t <= m[0]) return (t - m[0])/(m[1] - m[0]);
@@ -959,7 +990,7 @@ function noteMidi(e, song){ return TUNINGS[song.tuning][6 - e.s] + e.fret + song
 // Egna arrangemang: en rad "@Expert" (eller "@Beginner Easy") följt av ett eget ackordschema.
 // Rubrikrader i blocket (capo:, slag:, not: …) ersätter låtens. Utan block skapas nivån automatiskt.
 // rubrikrad (titel:, bpm:, capo: …) – inte tabb, sångtext eller slagbyte mitt i låten
-const isHdr = t => /^[a-zåäö]+\s*:/i.test(t) && !/^(tab|text|lyrics|slagbyte)\s*:/i.test(t) && (!t.includes('|') || /^(not|note|källa|kalla|source)\s*:/i.test(t));
+const isHdr = t => /^[a-zåäö]+\s*:/i.test(t) && !/^(tab|text|lyrics|slagbyte|tempobyte|tempochange|taktbyte|meterchange)\s*:/i.test(t) && (!t.includes('|') || /^(not|note|källa|kalla|source)\s*:/i.test(t));
 function splitArr(text){
   const lines = text.split(/\r?\n/), blocks = []; let curB = null; const common = [];
   for (const l of lines) {
@@ -1001,7 +1032,7 @@ function mediumFromTab(text, common, blocks){
       if (!/intro|riff|förspel/i.test(s.label)) continue;
       const a = s.beat, b = Math.min(i + 1 < src.sections.length ? src.sections[i+1].beat : src.totalBeats, a + 8*base.beats);
       const nt = src.events.filter(e => e.type === 'note' && e.startB >= a - 1e-6 && e.startB < b - 1e-6);
-      if (nt.length < 4 || nt.length/((b - a)*base.spb) > PICK_NPS_TAB) continue;
+      if (nt.length < 4 || nt.length/(base.tm0 ? tOf(base, b) - tOf(base, a) : (b - a)*base.spb) > PICK_NPS_TAB) continue;
       const song = buildLevel(base, 3, false);
       song.events = song.events.flatMap(e => [[e.startB, Math.min(e.endB, a)], [Math.max(e.startB, b), e.endB]].filter(([x, y]) => y - x > 1e-6).map(([x, y]) => ({chord: e.chord, startB: x, endB: y})))
         .concat(nt.map(e => ({type: 'note', s: e.s, fret: e.fret, startB: e.startB, endB: Math.min(e.endB, b)})));
@@ -1147,15 +1178,23 @@ function pickSpans(song, LL){
   return sp;
 }
 function addPicking(song, LL){
-  const pat = pickPattern(song.pick, LL, song.beats, song.bpm); if (!pat) return false;
-  const B = song.beats, step = B/pat.length, spans = pickSpans(song, LL), out = [], notes = [], picked = [], E = 1e-6;
+  // ett mönster per taktlängd (3/4 och 6/8 får valsmönstret i en 4/4-låt); taket gäller den snabbaste delen i den taktarten
+  const lens = {}, pats = {};
+  if (song.bars) song.bars.slice(0, -1).forEach((b, i) => { const n = song.bars[i+1] - b; lens[n] = Math.max(lens[n] || 0, bpmAt(song, b)); });
+  else lens[song.beats] = Math.max(song.bpm, ...(song.tempoAt || []).map(x => x.bpm));
+  for (const n in lens) pats[n] = pickPattern(+n !== song.beats && n % 3 === 0 && song.beats % 3 ? {pat: PICK_STYLES.vals} : song.pick, LL, +n, lens[n]);
+  const spans = pickSpans(song, LL).flatMap(s => {   // takter vars mönster blir för tätt slås i stället
+    if (!song.bars) return pats[song.beats] ? [s] : [];
+    const r = []; for (let k = barAt(song, s.a); barStart(song, k) < s.b - 1e-6; k++) { const a = Math.max(s.a, barStart(song, k)), z = barStart(song, k + 1), n = z - barStart(song, k); if (!pats[n]) continue;
+      const l = r[r.length-1]; if (l && Math.abs(l.b - a) < 1e-6) l.b = Math.min(s.b, z); else r.push({...s, a, b: Math.min(s.b, z)}); } return r; }), out = [], notes = [], picked = [], E = 1e-6;
   song.events.filter(e => e.type !== 'note').forEach(e => {
     const v = pickVoicing(e.chord, song.tuning);
     let left = [[e.startB, e.endB]];
     if (v) for (const s of spans) {
       const a = Math.max(e.startB, s.a), z = Math.min(e.endB, s.b); if (z - a < E) continue;
-      for (let bar = Math.floor(a/B + E)*B; bar < z - E; bar += B) {           // mönstret börjar om vid varje takt och varje ackordbyte
-        const b0 = Math.max(a, bar), b1 = Math.min(z, bar + B); let last = null;
+      for (let bi = barAt(song, a), bar = barStart(song, bi); bar < z - E; bar = barStart(song, ++bi)) {   // mönstret börjar om vid varje takt och varje ackordbyte
+        const bz = barStart(song, bi + 1), pat = pats[bz - bar], step = (bz - bar)/pat.length;
+        const b0 = Math.max(a, bar), b1 = Math.min(z, bz); let last = null;
         for (let k = 0; b0 + k*step < b1 - E; k++) {
           const st = b0 + k*step, en = Math.min(b1, st + step), r = pat[k];
           if (r === '.' && last) { last.endB = en; continue; }
@@ -1200,17 +1239,23 @@ function buildLevel(base, LL, explicit){
     else out.push({...e});
   };
   if (L === 0) {
-    const nb = Math.ceil(base.totalBeats / B);
+    const nb = base.bars ? base.bars.length - 1 : Math.ceil(base.totalBeats / B);
     for (let b = 0; b < nb; b++) {
-      const s = b*B;
-      const e = evs.find(x => x.startB <= s + 1e-6 && x.endB > s + 1e-6) || evs.find(x => x.startB >= s && x.startB < s + B);
-      if (e) push({chord: e.chord, startB: s, endB: s + B});
+      const s = barStart(base, b), z = barStart(base, b + 1);
+      const e = evs.find(x => x.startB <= s + 1e-6 && x.endB > s + 1e-6) || evs.find(x => x.startB >= s && x.startB < z);
+      if (e) push({chord: e.chord, startB: s, endB: z});
     }
   } else if (L === 1) {
     // Easy: tak på ackordbyten – högst ett ackord per 2 taktslag (ett per takt i 3/4 och 2/4).
     // Snabba låtar (två slag under 0,9 s): ett per takt.
     // Ackordet som klingar längst i varje ruta behålls, inte det som råkar stå först.
-    chordGrid(evs, B >= 4 && 120/base.bpm >= 0.9 ? 2 : B, base.totalBeats).forEach(e => out.push(e));
+    const stepOf = (n, q) => n >= 4 && 120/q >= 0.9 ? 2 : n;
+    if (!base.bars && !base.tempoAt) chordGrid(evs, stepOf(B, base.bpm), base.totalBeats).forEach(e => out.push(e));
+    else for (let k = 0; barStart(base, k) < base.totalBeats - 1e-6; k++) {   // takt- eller tempobyten: en takt i taget
+      const a = barStart(base, k), z = barStart(base, k + 1);
+      chordGrid(evs.filter(e => e.startB < z && e.endB > a).map(e => ({chord: e.chord, startB: Math.max(0, e.startB - a), endB: Math.min(z, e.endB) - a})), stepOf(z - a, bpmAt(base, a)), z - a)
+        .forEach(e => push({chord: e.chord, startB: e.startB + a, endB: e.endB + a}));
+    }
   } else if (L === 2) {
     // Medium: ackord kortare än ett slag blir ett ackord per slag (längst klingande vinner); övriga behåller sin tid
     chordShortRuns(evs, 1, base.totalBeats).forEach(e => out.push(e));
@@ -1234,6 +1279,8 @@ function buildLevel(base, LL, explicit){
     : base.strum;
   // egna slagbyten (⏺ Rec): bara från Medium (Medium utan uppslag)
   song.strumAt = L <= 1 || !base.strumAt ? null : base.strumAt.map(s => ({b: s.b, pat: L === 2 ? s.pat.replace(/U/g, '.') : s.pat}));
+  if (base.bars) song.barPat = base.barPat.map((p, i) => { const n = base.bars[i+1] - base.bars[i], dn = p.replace(/U/g, '.');
+    return L === 0 ? 'D' + '.'.repeat(2*n - 1) : L === 1 ? defStrum(n).replace(/^D\.\.\.D\.D\.\.\.D\.$/, 'D.....D.....') : L === 2 ? (n === 6 || [...dn].filter(c => c === 'D').length >= n ? dn : 'D.'.repeat(n)) : p; });
   song.level = LL;
   return finalize(song);
 }
@@ -1899,8 +1946,8 @@ function bothOf(text, L){
   if (!exp.hasNotes || Math.abs(exp.totalBeats - base.totalBeats) > 1e-6 || exp.tuning !== base.tuning || exp.capo > base.capo) return null;
   // tabb utan capo (eller lägre capo) än ackordschemat: ackorden flyttas upp så att de klingar lika
   const shift = base.capo - exp.capo;
-  const B = base.beats, hasCh = new Set(exp.events.filter(e => e.type !== 'note').map(e => Math.floor(e.startB/B + 1e-6)));
-  const add = exp.genPick ? exp.picked.map(e => ({...e})) : base.events.filter(e => e.type !== 'note' && !hasCh.has(Math.floor(e.startB/B + 1e-6))).map(e => ({chord: shift ? transposeChord(e.chord, shift) : e.chord, startB: e.startB, endB: e.endB}));
+  const hasCh = new Set(exp.events.filter(e => e.type !== 'note').map(e => barAt(base, e.startB)));
+  const add = exp.genPick ? exp.picked.map(e => ({...e})) : base.events.filter(e => e.type !== 'note' && !hasCh.has(barAt(base, e.startB))).map(e => ({chord: shift ? transposeChord(e.chord, shift) : e.chord, startB: e.startB, endB: e.endB}));
   if (!add.length) return null;
   const s = {...exp, events: exp.events.map(e => ({...e})).concat(add), level: L, both: true, autoTab: auto,
     arrangement: exp.genPick ? 'Chords + fingerpicking' : auto ? 'Chords + tabs (tab made automatically from the recording – may be wrong)' : 'Chords + tabs'};
@@ -1928,7 +1975,7 @@ function applyLevel(L){
   const full = L === 5 ? cur.song : songForLevel(cur.entry.text, 5);
   cur.song.keyInfo = keyOf(full);
   $('#playKey').textContent = cur.song.keyInfo ? 'Key ' + keyName(cur.song.keyInfo) : '';
-  $('#speed').querySelectorAll('option').forEach(o => o.textContent = Math.round(o.value*100) + '% · ' + Math.round(cur.song.bpm*o.value) + ' bpm');
+  $('#speed').querySelectorAll('option').forEach(o => o.textContent = Math.round(o.value*100) + '% · ' + bpmTxt(cur.song, +o.value) + ' bpm');
   if (document.body.classList.contains('sheet')) buildSheet();
 }
 // ── öva en del (intro, vers, refräng …): bara i biblioteket ──
@@ -1944,7 +1991,7 @@ function partList(){
 function buildPartSel(){
   const sel = $('#part'), keep = sel.value, lib = !cur.venue;
   sel.style.display = lib ? '' : 'none'; $('#partLoopL').style.display = lib ? '' : 'none';
-  sel.innerHTML = '<option value="">Whole song</option>' + (lib ? partList().map((p, i) => `<option value="${i}">${esc(p.name)} · bars ${Math.floor(p.b0/cur.song.beats) + 1}–${Math.ceil(p.b1/cur.song.beats)}</option>`).join('') : '');
+  sel.innerHTML = '<option value="">Whole song</option>' + (lib ? partList().map((p, i) => `<option value="${i}">${esc(p.name)} · bars ${barAt(cur.song, p.b0) + 1}–${barAt(cur.song, p.b1 - 1e-3) + 1}</option>`).join('') : '');
   sel.value = [...sel.options].some(o => o.value === keep) ? keep : '';
 }
 function curPart(){
@@ -2070,11 +2117,10 @@ function startOrPause(){
 
 function scheduleClicks(t){
   if (G.mode !== 'metro' || !G.running || G.paused) return;
-  const B = cur.song.beats;
   while (tOf(cur.song, G.nextBeat) < t + 0.25) {
     const bt = tOf(cur.song, G.nextBeat);
     const when = G.clockStart + (bt - G.t0) / G.speed;
-    if (when >= actx.currentTime - 0.01) click(when, ((G.nextBeat % B) + B) % B === 0);
+    if (when >= actx.currentTime - 0.01) click(when, isBar(cur.song, G.nextBeat));
     G.nextBeat++;
   }
 }
@@ -2258,7 +2304,8 @@ function strokesOf(e, song){
   const sa = song.strumAt;
   for (let k = Math.ceil(b0*2 - 1e-6); k/2 < b1 - 1e-6; k++) {
     let pat = song.strum; if (sa) for (const s of sa) if (s.b <= k/2 + 1e-6) pat = s.pat;   // slagbyte i schemat (egen inspelning)
-    const ch = pat[((k % slots) + slots) % slots];
+    let ch = pat[((k % slots) + slots) % slots];
+    if (song.bars) { const bi = barAt(song, k/2), p = song.barPat[Math.max(0, Math.min(song.barPat.length - 1, bi))]; ch = p[(k - 2*barStart(song, bi)) % p.length]; }
     if (ch === 'D' || ch === 'U') out.push({t: tOf(song, k/2), down: ch === 'D'});
   }
   if (!out.length || out[0].t > e.start + 1e-6) out.unshift({t: e.start, down: true}); // ackordbyte mitt i mönstret: slå ner
@@ -2358,8 +2405,8 @@ function sheetDiagHtml(){
 function sheetChordsIn(b0, b1){ return cur.song.events.filter(e => e.chord && e.startB >= b0 - 1e-6 && e.startB < b1 - 1e-6); }
 function chordAt(b){ const e = cur.song.events.filter(e => e.chord && e.startB <= b + 1e-6).pop(); return e ? e.chord : null; }
 function sheetBarsTxt(b0, b1){
-  const B = cur.song.beats, out = [];
-  for (let b = Math.floor(b0/B)*B; b < b1 - 1e-6; b += B) { const cs = sheetChordsIn(b, b + B).map(e => e.chord); out.push(' ' + (cs.length ? cs.join(' ') : '%') + ' '); }
+  const s = cur.song, out = [];
+  for (let k = barAt(s, b0), b = barStart(s, k); b < b1 - 1e-6; b = barStart(s, ++k)) { const cs = sheetChordsIn(b, barStart(s, k + 1)).map(e => e.chord); out.push(' ' + (cs.length ? cs.join(' ') : '%') + ' '); }
   return out.reduce((s, x, i) => s + (i % 4 === 0 && i ? '|\n|' : '|') + x, '') + '|';
 }
 function chordHtml(c){ const rn = G.roman && cur.song.keyInfo ? romanOf(c, cur.song.keyInfo) : ''; return esc(c) + (rn ? `<i>${rn}</i>` : ''); }
@@ -2393,7 +2440,7 @@ function buildSheet(){
   }
   // takter utan text (intro, solo …) som ackordrader
   const sung = lines.map(l => [l.b0, l.b1]).sort((a, b) => a[0] - b[0]);
-  let html = `<div class="meta">${esc(s.title)} – ${esc(s.artist || '')} · ${s.bpm} bpm${cur.song.keyInfo ? ' · Key ' + keyName(cur.song.keyInfo) : ''}${s.capo ? ' · Capo ' + s.capo : ''}${s.tuning !== 'Standard' ? ' · ' + tunName(s.tuning) : ''}${!lines.length ? ' · no lyrics found on lrclib.net – chords only' : ''}</div>`;
+  let html = `<div class="meta">${esc(s.title)} – ${esc(s.artist || '')} · ${bpmTxt(s)} bpm${cur.song.keyInfo ? ' · Key ' + keyName(cur.song.keyInfo) : ''}${s.capo ? ' · Capo ' + s.capo : ''}${s.tuning !== 'Standard' ? ' · ' + tunName(s.tuning) : ''}${!lines.length ? ' · no lyrics found on lrclib.net – chords only' : ''}</div>`;
   html += sheetDiagHtml();
   sheetLines = [];
   secs.forEach((x, si) => {
@@ -2401,8 +2448,8 @@ function buildSheet(){
     html += `<h4>[${esc(x.label || 'Part')}]</h4>`;
     const inSec = lines.filter(l => secOf(l.b0) === si && l.b0 < sb1);
     // ackordrader för takter före första textraden i delen (och hela delen om den saknar text)
-    const firstSung = inSec.length ? Math.max(sb0, Math.floor(inSec[0].b0/B)*B) : sb1;
-    if (firstSung - sb0 >= B - 1e-6) { html += `<div class="ln bars" data-k="${sheetLines.length}">${esc(sheetBarsTxt(sb0, firstSung))}</div>`; sheetLines.push([sb0, firstSung]); }
+    const firstSung = inSec.length ? Math.max(sb0, barStart(s, barAt(s, inSec[0].b0))) : sb1;
+    if (firstSung - sb0 >= (s.bars ? 1 : B - 1e-6)) { html += `<div class="ln bars" data-k="${sheetLines.length}">${esc(sheetBarsTxt(sb0, firstSung))}</div>`; sheetLines.push([sb0, firstSung]); }
     inSec.forEach(l => { html += `<div class="ln" data-k="${sheetLines.length}">` + l.words.map(w => `<span class="w"><b>${w.chord ? chordHtml(w.chord) : ''}</b><span>${esc(w.text)}</span></span>`).join('') + '</div>'; sheetLines.push([l.b0, l.b1]); });
   });
   if (!secs.length) { html += `<div class="ln bars">${esc(sheetBarsTxt(0, s.totalBeats))}</div>`; }
@@ -2495,7 +2542,7 @@ function draw(t){
   for (let b = Math.floor(bOf(song, tl)); tOf(song, b) <= tr; b++) {
     if (b < 0 || b > song.totalBeats) continue;
     const x = hitX + (tOf(song, b) - t)*pps;
-    g2.strokeStyle = b % song.beats === 0 ? '#2b3039' : '#1a1e24'; g2.lineWidth = 1;
+    g2.strokeStyle = isBar(song, b) ? '#2b3039' : '#1a1e24'; g2.lineWidth = 1;
     g2.beginPath(); g2.moveTo(x, 24); g2.lineTo(x, H); g2.stroke();
   }
   g2.font = '13px Segoe UI'; g2.fillStyle = '#9aa0a6'; g2.textAlign = 'left';
@@ -2608,10 +2655,10 @@ function degCol(chord, k){
   return DEG_COL[(r.pc - rel + 12) % 12] || '#5b6270';   // grå = utanför tonarten (lånat ackord)
 }
 function drawTheory(t, hitX, pps, W, y, h, focus){
-  const ev = cur.song.events.filter(e => e.chord && e.type !== 'note'), k = cur.song.keyInfo, B = cur.song.beats;
+  const ev = cur.song.events.filter(e => e.chord && e.type !== 'note'), k = cur.song.keyInfo;
   g2.fillStyle = 'rgba(8,10,13,.6)'; g2.fillRect(0, y - 6, W, h + 30);
   // taktstreck
-  for (let b = Math.floor(bOf(cur.song, t - hitX/pps)/B)*B; ; b += B) { const x = hitX + (tOf(cur.song, b) - t)*pps; if (x > W) break; if (x < 0 || b < 0) continue; g2.fillStyle = '#2b3039'; g2.fillRect(x, y - 6, 1, h + 30); }
+  for (let bi = barAt(cur.song, bOf(cur.song, t - hitX/pps)), b; ; bi++) { b = barStart(cur.song, bi); const x = hitX + (tOf(cur.song, b) - t)*pps; if (x > W) break; if (x < 0 || b < 0) continue; g2.fillStyle = '#2b3039'; g2.fillRect(x, y - 6, 1, h + 30); }
   const blocks = []; ev.forEach(e => { const l = blocks[blocks.length - 1]; if (l && l.chord === e.chord && Math.abs(l.end - e.start) < 0.05) l.end = e.end; else blocks.push({chord: e.chord, start: e.start, end: e.end}); });
   const fe = focus >= 0 ? cur.song.events[focus] : null;
   blocks.forEach(bk => {
@@ -2819,7 +2866,7 @@ function songCard(s){
       ${sg.verified === false ? '<span class="badge" style="background:#5a2a2a">not verified</span>' : ''}
       ${s.edited ? '<span class="badge">edited</span>' : ''}
       ${isDone(s.id) ? '<span class="badge" style="background:#1d5a2e">✅ Done</span>' : ''}</div>
-    <div class="chords">${sg.chords.length ? 'Chords: ' + sg.chords.join(', ') + ' · ' : ''}${sg.bpm} bpm</div>
+    <div class="chords">${sg.chords.length ? 'Chords: ' + sg.chords.join(', ') + ' · ' : ''}${bpmTxt(sg)} bpm</div>
     ${bestTxt ? `<div class="chords">Best: ${bestTxt}</div>` : ''}
     ${sg.note ? `<div class="chords">${esc(sg.note)}</div>` : ''}
     <div class="row"><button class="btn primary small">Play</button><button class="btn small">Edit</button></div>`;
@@ -3014,7 +3061,7 @@ function updateYtFold(setOpen){
 }
 // Var sången börjar i ackordschemat: rubrikraden "sång: <takt>", annars första avsnittet som inte är intro/solo o.d.
 function vocalSection(song){
-  if (song.vocalBar) return {time: tOf(song, (song.vocalBar - 1)*song.beats), label: 'bar ' + song.vocalBar};
+  if (song.vocalBar) return {time: tOf(song, barStart(song, song.vocalBar - 1)), label: 'bar ' + song.vocalBar};
   const s = song.sections.find(x => !/intro|solo|mellanspel|interlude|instrumental|outro|riff|förspel|övning|exercise/i.test(x.label));
   return s ? {time: s.time, label: s.label} : {time: 0, label: 'start'};
 }
@@ -3128,7 +3175,7 @@ function tmLyrRemap(ly0, m0, m1){ const a = {tm: m0, spb: cur.song.spb}, b = {tm
 function tmFrame(){
   const st = cur.base.stretch || 1;
   if (TM.playing && player && ytReady) TM.view = ytTime();
-  const t = tmTime(), song = cur.song, B = song.beats;
+  const t = tmTime(), song = cur.song;
   draw(t);
   const W = cv.clientWidth, H = cv.clientHeight, top = 24;
   // ljudkurva (inspelningen) + slag som analysen hittade
@@ -3154,16 +3201,16 @@ function tmFrame(){
     g2.fillStyle = '#9aa0a6'; g2.fillText('heard:', 4, yb - 3);
   }
   // takter: nummer överst, markering
-  const b0 = Math.max(0, Math.floor(bOf(song, tmT(0, t))/B)), b1 = Math.ceil(bOf(song, tmT(W, t))/B);
+  const b0 = Math.max(0, barAt(song, bOf(song, tmT(0, t)))), b1 = barAt(song, bOf(song, tmT(W, t))) + 1;
   g2.font = '600 12px Segoe UI'; g2.textAlign = 'left';
-  for (let k = b0; k <= b1 && k*B <= song.totalBeats; k++) {
-    const x = tmX(tOf(song, k*B), t), x2 = tmX(tOf(song, (k + 1)*B), t);
+  for (let k = b0; k <= b1 && barStart(song, k) <= song.totalBeats; k++) {
+    const x = tmX(tOf(song, barStart(song, k)), t), x2 = tmX(tOf(song, barStart(song, k + 1)), t);
     const inSel = TM.sel && k >= TM.sel[0] && k <= TM.sel[1];
     g2.fillStyle = inSel ? '#f5b041' : '#1c2027'; g2.fillRect(x + 1, 0, x2 - x - 2, top - 4);
     if (inSel) { g2.fillStyle = 'rgba(245,176,65,.10)'; g2.fillRect(x, top, x2 - x, H - top); }
     g2.fillStyle = inSel ? '#111' : '#9aa0a6'; g2.fillText(String(k + 1), x + 4, 14);
   }
-  if (TM.sel) { const x = tmX(tOf(song, (TM.sel[1] + 1)*B), t); g2.fillStyle = '#f5b041'; g2.fillRect(x - 3, top, 6, H - top); }
+  if (TM.sel) { const x = tmX(tOf(song, barStart(song, TM.sel[1] + 1)), t); g2.fillStyle = '#f5b041'; g2.fillRect(x - 3, top, 6, H - top); }
   // textradernas början
   TM.lyrHits = [];
   if (cur.lrc && cur.base.lyr) {
@@ -3178,14 +3225,14 @@ function tmFrame(){
       TM.lyrHits.push({k, x0: x - 5, x1: x + w, y0: y, y1: y + 15}); });
   }
   g2.fillStyle = '#f5b041'; g2.font = '12px Segoe UI'; g2.textAlign = 'right';
-  g2.fillText(`video ${TM.view.toFixed(2)} s · bar ${Math.floor(bOf(song, t)/B) + 1}${cur.base.tm ? ' · timing map' : ''}`, W - 10, H - 56);
+  g2.fillText(`video ${TM.view.toFixed(2)} s · bar ${barAt(song, bOf(song, t)) + 1}${cur.base.tm ? ' · timing map' : ''}`, W - 10, H - 56);
 }
 function tmPointer(e){
   if (!TM) return;
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, t = tmTime(), song = cur.song, B = song.beats;
   if (e.type === 'pointerdown') {
     if (TM.playing) { player.pauseVideo(); TM.playing = false; }
-    const bar = Math.floor(bOf(song, tmT(x, t))/B);
+    const bar = barAt(song, bOf(song, tmT(x, t)));
     if (y < 22) {   // taktnummer: markera (Shift = område)
       if (bar < 0) return;
       TM.sel = e.shiftKey && TM.sel ? [Math.min(TM.sel[0], bar), Math.max(TM.sel[1], bar)] : [bar, bar];
@@ -3198,7 +3245,7 @@ function tmPointer(e){
     }
     let mode = 'all';
     if (TM.sel) {
-      const xe = tmX(tOf(song, (TM.sel[1] + 1)*B), t), xs = tmX(tOf(song, TM.sel[0]*B), t);
+      const xe = tmX(tOf(song, barStart(song, TM.sel[1] + 1)), t), xs = tmX(tOf(song, barStart(song, TM.sel[0])), t);
       if (Math.abs(x - xe) < 9) mode = 'stretch'; else if (x > xs && x < xe) mode = 'move';
     }
     if (mode !== 'all' && !cur.base.tm) { cur.base.tm = tmLinear(); tmApply(); }
@@ -3216,7 +3263,7 @@ function tmPointer(e){
       if (!TM.lyrFollow && D.snap.lyr) cur.base.lyr = D.snap.lyr.map(s => s - d);   // låst text står kvar i inspelningen
       TM.view = TM.view;   // vyn följer inspelningen
     } else {
-      const i0 = TM.sel[0]*B, i1 = (TM.sel[1] + 1)*B, m0 = D.snap.tm;
+      const i0 = barStart(song, TM.sel[0]), i1 = barStart(song, TM.sel[1] + 1), m0 = D.snap.tm;
       const lim = Math.min(i1, m0.length - 1);
       cur.base.tm = D.mode === 'move' ? tmMove(m0, i0, lim, d, B, e.shiftKey) : tmStretch(m0, i0, lim, d, B, e.shiftKey);
       if (D.snap.lyr) cur.base.lyr = TM.lyrFollow ? tmLyrRemap(D.snap.lyr, m0, cur.base.tm) : D.snap.lyr.slice();
@@ -3277,6 +3324,7 @@ function recModel(){
 }
 function recOpen(){
   if (!cur || cur.venue || TM) return;
+  { const p = parseChart(cur.entry.text); if (p.bars || p.tempoAt) { alert('This song changes tempo or time signature. Rec cannot rewrite such charts yet. Nothing was changed.'); return; } }
   REC.model = recModel(); REC.hist = []; REC.take = null;
   // kontroll: schemat måste kunna skrivas om utan att något ändras (annars vägra hellre än förstöra)
   const test = parseChart(recChart(cur.entry.text, REC.model));
@@ -3426,12 +3474,12 @@ function tmKey(e){
     if (TM.playing) { player.pauseVideo(); TM.playing = false; } else { player.seekTo(Math.max(0, TM.view), true); player.playVideo(); TM.playing = true; } }
   else if (e.code === 'Escape' || e.code === 'KeyE') tmExit();
   else if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey)) $('#tmUndo').click();
-  else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { const st = cur.base.stretch || 1, b = bOf(cur.song, tmTime()); TM.view = cur.base.offset + tOf(cur.song, (Math.round(b/cur.song.beats) + (e.code === 'ArrowLeft' ? -1 : 1))*cur.song.beats)*st; }
+  else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { const st = cur.base.stretch || 1, b = bOf(cur.song, tmTime()); TM.view = cur.base.offset + tOf(cur.song, barStart(cur.song, (cur.song.bars ? barAt(cur.song, b + 0.5) : Math.round(b/cur.song.beats)) + (e.code === 'ArrowLeft' ? -1 : 1)))*st; }
 }
 $('#tmBtn').onclick = tmToggle;
 $('#tmDone').onclick = tmExit;
 $('#tmLyr').onclick = () => { TM.lyrFollow = !TM.lyrFollow; store.set('tmLyrFollow', TM.lyrFollow); tmUi(); };
-$('#tmToEnd').onclick = () => { const B = cur.song.beats, last = Math.ceil(cur.song.totalBeats/B) - 1; TM.sel = [TM.sel ? TM.sel[0] : Math.max(0, Math.floor(bOf(cur.song, tmTime())/B)), last]; };
+$('#tmToEnd').onclick = () => { const last = barAt(cur.song, cur.song.totalBeats - 1e-3); TM.sel = [TM.sel ? TM.sel[0] : Math.max(0, barAt(cur.song, bOf(cur.song, tmTime()))), last]; };
 $('#tmUndo').onclick = () => { const s = TM.undo.pop(); if (s) tmRestore(s); };
 $('#tmReset').onclick = () => { if (!confirm('Remove the timing map and go back to an even tempo? (The sync offset is kept.)')) return; TM.undo.push(tmSnap()); cur.base.tm = null; cur.base.lyr = null; cur.song.tm = null; finalize(cur.song); tmSave(); if (cur.lrc) { const f = lrcToChart(); cur.base.lyr = cur.lrc.map(l => f(l.start)); } };
 $('#offset').onchange = () => setOffset(parseFloat($('#offset').value) || 0);
