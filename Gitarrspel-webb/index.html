@@ -440,7 +440,7 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
     <span class="tag" id="playKey" title="Key (of the chord shapes you play). From the song's key: header, otherwise estimated from the chords."></span>
     <select id="speed" title="Speed / tempo (BPM)"><option value="0.5">50%</option><option value="0.6">60%</option><option value="0.7">70%</option><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="0.95">95%</option><option value="1" selected>100%</option></select>
     <label class="ic" title="Theory band (like Hooktheory): chords as coloured blocks, same colour = same step in the key (H)"><input type="checkbox" id="theoryOn"><span>🎨</span></label>
-    <label class="ic" id="bothL" style="display:none" title="Chords + tabs together (Hard/Expert/Master): chords on top, tab below. Play either one – the riff/melody gives double points."><input type="checkbox" id="bothOn"><span>🎼</span></label>
+    <label class="ic" id="bothL" style="display:none" title="Chords + tabs together (Hard/Expert): chords on top, tab below. Play either one – the riff/melody gives double points."><input type="checkbox" id="bothOn"><span>🎼</span></label>
     <label class="ic" title="Piano: the game plays the chords on piano instead of the video sound (P). Drag in the lane to move, then Start."><input type="checkbox" id="pianoOn"><span>🎹</span></label>
     <label class="ic" title="Click (metronome)"><input type="checkbox" id="clickOn" checked><span>🥁</span></label>
     <label class="ic" id="canFailL" title="Can fail – lose the crowd and you lose the song"><input type="checkbox" id="canFail" checked><span>💀</span></label>
@@ -669,7 +669,7 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 <script src="songs-ug2.js?v=7"></script>
 <script src="songs-el.js?v=7"></script>
 <script src="songs-sp.js?v=5"></script>
-<script src="songs-sp2.js?v=5"></script>
+<script src="songs-sp2.js?v=6"></script>
 <script src="tutorials/ovningar.js?v=2"></script>
 <script>
 'use strict';
@@ -732,8 +732,8 @@ const SPEL = !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || /[
 if (SPEL) document.body.classList.add('spel');
 const QUAL = {'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'maj7':[0,4,7,11],'sus2':[0,2,7],'sus4':[0,5,7],'add9':[0,2,4,7],'6':[0,4,7,9],'5':[0,7],'dim':[0,3,6],'m6':[0,3,7,9],'7sus4':[0,5,7,10],'9':[0,4,7,10,2]};
 
-// Rookie (under Beginner) och Master (över Expert) tillkom senare. arrOf(L) ger den gamla arrangemangsnivån 0–4.
-const LEVELS = ['Rookie','Beginner','Easy','Medium','Hard','Expert','Master'];
+// Rookie (under Beginner) tillkom senare. Master (över Expert) togs bort 2026-12-22. arrOf(L) ger den gamla arrangemangsnivån 0–4.
+const LEVELS = ['Rookie','Beginner','Easy','Medium','Hard','Expert'];
 const MIN_LEVEL = 2;   // lägsta spelbara nivå = Easy
 function arrOf(L){ return Math.max(0, Math.min(4, L - 1)); }
 const LEVEL_CFG = [
@@ -743,8 +743,7 @@ const LEVEL_CFG = [
   {perfect:0.35, good:0.8,  sim:0.65, margin:0.06, cov:0.66, tone:0.03, desc:'Short chords removed, barre chords swapped for easier shapes, a downstroke on every beat.'},
   {perfect:0.30, good:0.7,  sim:0.68, margin:0.04, cov:0.70, tone:0.035, desc:'Chords as written (no bass note in slash chords, no passing chords shorter than a beat), the original strum with downstrokes only.'},
   {perfect:0.22, good:0.5,  sim:0.72, margin:0.03, cov:0.75, tone:0.04, desc:'Every chord exactly as written (also slash chords and short passing chords), the full original strum pattern, tighter timing.'},
-  {perfect:0.15, good:0.35, sim:0.75, margin:0.02, cov:0.80, tone:0.045, desc:'The version on the record where one exists (riffs, picking and fills from a tab source); otherwise the Hard version. Tight timing, no chord diagrams.'},
-  {perfect:0.10, good:0.25, sim:0.78, margin:0.015, cov:0.84, tone:0.05, desc:'The Expert version with the tightest timing and the strictest chord check. No diagrams.'}
+  {perfect:0.15, good:0.35, sim:0.75, margin:0.02, cov:0.80, tone:0.045, desc:'The version on the record where one exists (riffs, picking and fills from a tab source); otherwise the Hard version. Tight timing, no chord diagrams.'}
 ];
 const EASY_MAP = {'F':'Fmaj7','Bm':'Bm7','F#m':'F#m7','B':'B7'};
 
@@ -850,7 +849,22 @@ if (!store.get('lvl7', false)) {
   ['level', 'careerLevel'].forEach(k => { const v = store.get(k, null); if (typeof v === 'number') store.set(k, v + 1); });
   store.set('lvl7', true);
 }
+// Master är borttagen (spelade Expert-versionen): resultaten där räknas som Expert
+if (!store.get('lvl6', false)) {
+  ['best2', 'stars'].forEach(k => { const a = store.get(k, null); if (!a) return; for (const b of Object.values(a)) if (b && b.Master != null) b.Expert = Math.max(b.Expert ?? 0, b.Master); store.set(k, a); });
+  store.set('lvl6', true);
+}
 
+// Grepp ur tabb ("5:2+4:4") -> ackordnamn. Lägsta tonen är grundton om den passar. Mindre än två olika toner eller okänt = null.
+function gripName(g){
+  const OP = {1:64, 2:59, 3:55, 4:50, 5:45, 6:40}, m = g.map(n => OP[n.s] + n.fret).sort((a, b) => a - b), pcs = [...new Set(m.map(x => x % 12))]; if (pcs.length < 2) return null;
+  const ok = r => Object.keys(QUAL).find(q => QUAL[q].length === pcs.length && pcs.every(p => QUAL[q].includes((p - r + 12) % 12)));
+  const nm = (r, q) => (/^m(?!aj)/.test(q) ? NOTES[r].replace('A#', 'Bb').replace('D#', 'Eb') : ({'C#':'Db', 'D#':'Eb', 'G#':'Ab', 'A#':'Bb'}[NOTES[r]] || NOTES[r])) + q;
+  const q = ok(m[0] % 12); if (q !== undefined) return nm(m[0] % 12, q);
+  if (pcs.length < 3) return null;
+  for (const r of pcs) { const k = ok(r); if (k !== undefined) return nm(r, k); }
+  return null;
+}
 function parseChart(text){
   const song = {title:'Untitled', artist:'', genre:'', bpm:80, beats:4, youtube:'', offset:0, note:'', tuning:'Standard', capo:0,
     source:'', verified:null, venue:0, boss:false, diff:null, strum:'', events:[], sections:[], lyrics:[]};
@@ -923,12 +937,17 @@ function parseChart(text){
       const len = cb / toks.length;
       toks.forEach((tk, i) => {
         const s = beat + i*len;
-        if (tk === '-' || tk === '%') { if (prev && Math.abs(prev.endB - s) < 1e-6) prev.endB = s + len; }
+        if (tk === '-' || tk === '%') { if (prev && Math.abs(prev.endB - s) < 1e-6) (prev.grp || [prev]).forEach(x => x.endB = s + len); }
         else if (tk === '.') { /* paus */ }
         else if (isTab) {
           // ton: sträng:band, sträng 1 = ljusa e (som i en tabb)
           const nm = tk.match(/^([1-6]):(\d{1,2})$/);
           if (nm) { prev = {type:'note', s: parseInt(nm[1]), fret: parseInt(nm[2]), startB: s, endB: s + len}; song.events.push(prev); }
+          else if (/^[1-6]:\d{1,2}(\+[1-6]:\d{1,2})+$/.test(tk)) {   // samtidiga toner: ett känt grepp blir ett ackord, annars flera toner på en gång
+            const g = tk.split('+').map(x => ({s: +x[0], fret: +x.slice(2)})), name = gripName(g);
+            if (name) { prev = {chord: name, startB: s, endB: s + len, tabbed: true}; song.events.push(prev); }
+            else { const ns = g.map(n => ({type:'note', s: n.s, fret: n.fret, startB: s, endB: s + len})); song.events.push(...ns); prev = ns[0]; prev.grp = ns; }
+          }
         }
         else {
           const name = normChord(tk);
@@ -1053,11 +1072,11 @@ function mediumFromTab(text, common, blocks){
     for (const [i, s] of src.sections.entries()) {
       if (!/intro|riff|förspel/i.test(s.label)) continue;
       const a = s.beat, b = Math.min(i + 1 < src.sections.length ? src.sections[i+1].beat : src.totalBeats, a + 8*base.beats);
-      const nt = src.events.filter(e => e.type === 'note' && e.startB >= a - 1e-6 && e.startB < b - 1e-6);
+      const nt = src.events.filter(e => e.startB >= a - 1e-6 && e.startB < b - 1e-6); if (!nt.some(e => e.type === 'note')) continue;
       if (nt.length < 4 || nt.length/(base.tm0 ? tOf(base, b) - tOf(base, a) : (b - a)*base.spb) > PICK_NPS_TAB) continue;
       const song = buildLevel(base, 3, false);
       song.events = song.events.flatMap(e => [[e.startB, Math.min(e.endB, a)], [Math.max(e.startB, b), e.endB]].filter(([x, y]) => y - x > 1e-6).map(([x, y]) => ({chord: e.chord, startB: x, endB: y})))
-        .concat(nt.map(e => ({type: 'note', s: e.s, fret: e.fret, startB: e.startB, endB: Math.min(e.endB, b)})));
+        .concat(nt.map(e => e.type === 'note' ? {type: 'note', s: e.s, fret: e.fret, startB: e.startB, endB: Math.min(e.endB, b)} : {chord: e.chord, startB: e.startB, endB: Math.min(e.endB, b)}));
       song.arrangement = 'Medium with a tab part';
       song.note = 'Tab from the ' + LEVELS[lv] + ' version in ' + secName(s.label) + ', chords in the rest. ' + (base.note || '');
       return finalize(song);
@@ -1067,7 +1086,7 @@ function mediumFromTab(text, common, blocks){
 }
 function songForLevel(text, L){
   const {common, blocks} = splitArr(text);
-  const blk = blocks.find(b => b.levels.includes(L)) || (L === 6 ? blocks.find(b => b.levels.includes(5)) : null); // Master spelar Expert-versionen
+  const blk = blocks.find(b => b.levels.includes(L));
   if (!blk && L === 4) { const auto = hardFromExpert(text, common, blocks); if (auto) return auto; }
   if (!blk && L === 3 && blocks.length) { const auto = mediumFromTab(text, common, blocks); if (auto) return auto; }
   if (!blk) return buildLevel(parseChart(text), L, false);
@@ -1140,7 +1159,7 @@ function chordShortRuns(evs, min, total){
 // Stil (när låtens eget mönster inte är känt): arpeggio, travis, vals, 68. Utan avsnitt plockas hela låten.
 // Tonerna byggs ur ackordens grepp på nivån, så Expert (utan capo) får barrégreppens toner och Medium de förenklade greppens.
 const PICK_STYLES = {arpeggio: 'B3231323', travis: 'B3A2B3A1', vals: 'B32123', '68': 'B32123'};
-const PICK_NPS = [0, 0, 0, 2.2, 3, 5.5, 5.5];   // högst så många toner per sekund på nivån (index = LEVELS)
+const PICK_NPS = [0, 0, 0, 2.2, 3, 5.5];   // högst så många toner per sekund på nivån (index = LEVELS)
 function parsePick(v){
   const [a, secs] = v.split(';').map(x => x.trim()), key = a.toLowerCase();
   const pat = PICK_STYLES[key] || (/^B[BA1-4.]+$/i.test(a) ? a.toUpperCase() : null);
@@ -1245,7 +1264,7 @@ function buildLevel(base, LL, explicit){
     if (LL >= 3 && base.pick && !song.events.some(e => e.type === 'note')) addPicking(song, LL);   // eget block med bara ackord
     return finalize(song);
   }
-  const L = arrOf(LL);   // nedan: 0 = Beginner … 4 = Expert (Rookie bygger på Beginner, Master på Expert)
+  const L = arrOf(LL);   // nedan: 0 = Beginner … 4 = Expert (Rookie bygger på Beginner)
   // Rookie: samma version som Beginner men utan enstaka toner (och mycket förlåtande bedömning, se LEVEL_CFG)
   // toner: Beginner = bara toner på taktslag 1 och 3, Easy = bara toner på taktslag
   let notes = base.events.filter(e => e.type === 'note').map(e => ({type:'note', s:e.s, fret:e.fret, startB:e.startB, endB:e.endB}));
@@ -1283,7 +1302,7 @@ function buildLevel(base, LL, explicit){
     chordShortRuns(evs, 1, base.totalBeats).forEach(e => out.push(e));
   } else evs.forEach(e => out.push(e));
   song.events = LL === 0 ? out : out.concat(notes);
-  // Expert/Master: ingen capo. Samma toner spelas med grepp utan capo (barré osv): ackorden flyttas upp capo-bandet.
+  // Expert: ingen capo. Samma toner spelas med grepp utan capo (barré osv): ackorden flyttas upp capo-bandet.
   if (LL >= 5 && base.capo > 0) {
     const n = base.capo;
     song.events.forEach(e => { if (e.type === 'note') e.fret += n; else e.chord = transposeChord(e.chord, n); });
@@ -1364,7 +1383,7 @@ const VDECO = {1:'🔥', 2:'☕', 3:'🍺', 4:'🌴', 5:'⚡', 6:'💃', 7:'🎤
 // Ordningen platserna spelas i (id = n i VENUES, som låtarnas venue: och affischerna hör ihop med) – sorterad efter låtarnas svårighet
 const VORDER = [1, 3, 4, 5, 2, 6, 7, 8, 9, 10, 14, 11, 13, 15, 12, 16, 17, 18];   // 1–9 akustiskt, 10–18 elgitarr
 const vseq = () => VORDER.map((n, i) => ({...VENUES.find(v => v.n === n), pos: i + 1}));
-function careerLevel(){ return Math.max(MIN_LEVEL, store.get('careerLevel', 2)); }
+function careerLevel(){ return Math.min(LEVELS.length - 1, Math.max(MIN_LEVEL, store.get('careerLevel', 2))); }
 function bestFor(id){ return store.get('best2', {})[id] || {}; }
 // bästa resultat på nivå L eller svårare
 function bestPct(id, L = 0){ const b = bestFor(id); let m = -1; LEVELS.forEach((lv, i) => { if (i >= L && b[lv] != null) m = Math.max(m, b[lv]); }); return m; }
@@ -1757,7 +1776,7 @@ $('#tuning').onchange = resetTuner;
 function openTuner(entry, venue){
   tuneCtx = entry ? {entry, venue} : null;
   if (entry) {
-    const s = songForLevel(entry.text, venue ? careerLevel() : Math.max(MIN_LEVEL, store.get('level', 2))); // nivåns version (kan ha egen capo)
+    const s = songForLevel(entry.text, venue ? careerLevel() : Math.min(LEVELS.length - 1, Math.max(MIN_LEVEL, store.get('level', 2)))); // nivåns version (kan ha egen capo)
     $('#tuning').value = s.tuning;
     $('#tuneInfo').innerHTML = `<b>${esc(s.title)}</b> – tuning: <b>${tunName(s.tuning)}</b>` +
       (s.capo ? ` · <span class="warn">Capo on fret ${s.capo}</span> (put the capo on after tuning)` : ' · no capo');
@@ -1906,7 +1925,7 @@ function startPlay(entry, venue){
   base.offset = ys.offset ?? base.offset;
   base.stretch = ys.stretch ?? 1;   // >1 = inspelningen är långsammare än låtens BPM
   base.tm = Array.isArray(ys.tm) && ys.tm.length > 8 ? ys.tm : null;   // tidskarta (slag → tid) från analysen/redigeringsläget
-  const L = venue ? careerLevel() : Math.max(MIN_LEVEL, store.get('level', 2));
+  const L = venue ? careerLevel() : Math.min(LEVELS.length - 1, Math.max(MIN_LEVEL, store.get('level', 2)));
   cur = {entry, base, venue, lrc: null}; lyrKey = '';
   loadLrc(entry, base);
   // automatisk tabb ur inspelningen (btt-analys/tabba.py) – används av 🎼 när låten saknar egen tabb
@@ -1950,7 +1969,7 @@ function buildPad(){
     d.onpointerdown = e => { e.preventDefault(); padOn = true; simulateChord(c); d.classList.add('hit'); setTimeout(() => d.classList.remove('hit'), 160); };
     box.appendChild(d); });
 }
-// ── ackord + tabbar samtidigt (Hard/Expert/Master): Expert-tabben nertill, låtens ackord upptill ──
+// ── ackord + tabbar samtidigt (Hard/Expert): Expert-tabben nertill, låtens ackord upptill ──
 // Kräver ett @Expert-block med tabb och samma form som ackordschemat. Spela endera: en hörd ton täcker ackordet
 // och ett hört ackord täcker tonerna i det. Toner ger dubbla poäng.
 function bothOf(text, L){
@@ -2811,7 +2830,7 @@ function renderDiagrams0(now, next, ev, focus){
     $('#diagrams').innerHTML = `<div class="diag"><div class="lbl">Tab – upcoming notes${cur.song.capo ? ' (relative to capo ' + cur.song.capo + ')' : ''}</div>${tabSVG(up)}</div>`;
     return;
   }
-  if (cur && cur.song.level >= 5) { if (lastDiag !== 'expert') { lastDiag = 'expert'; $('#diagrams').innerHTML = '<span class="muted">Expert/Master: no chord diagrams.</span>'; } return; }
+  if (cur && cur.song.level >= 5) { if (lastDiag !== 'expert') { lastDiag = 'expert'; $('#diagrams').innerHTML = '<span class="muted">Expert: no chord diagrams.</span>'; } return; }
   // kommande ackordbyten på rad (de 3 nästa), allt svagare
   const ups = []; { let last = now?.chord, i = Math.max(0, focus) + 1; while (ev && i < ev.length && ups.length < 3) { const c = ev[i].chord; if (c && c !== last && ev[i].type !== 'note') { ups.push(ev[i]); last = c; } i++; } }
   if (!ups.length && next) ups.push(next);
