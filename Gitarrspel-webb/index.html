@@ -643,14 +643,14 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 
 <!-- ?v= byts när låtfilerna ändras, så att webbläsaren inte visar en gammal version -->
 <script src="songs.js?v=4"></script>
-<script src="songs-lib.js?v=21"></script>
-<script src="songs-gh.js?v=9"></script>
-<script src="songs-barn.js?v=1"></script>
-<script src="songs-tips.js?v=10"></script>
-<script src="songs-ug.js?v=5"></script>
-<script src="songs-ug2.js?v=1"></script>
-<script src="songs-el.js?v=3"></script>
-<script src="songs-sp.js?v=1"></script>
+<script src="songs-lib.js?v=22"></script>
+<script src="songs-gh.js?v=10"></script>
+<script src="songs-barn.js?v=2"></script>
+<script src="songs-tips.js?v=11"></script>
+<script src="songs-ug.js?v=6"></script>
+<script src="songs-ug2.js?v=2"></script>
+<script src="songs-el.js?v=4"></script>
+<script src="songs-sp.js?v=2"></script>
 <script src="tutorials/ovningar.js?v=2"></script>
 <script>
 'use strict';
@@ -863,6 +863,7 @@ function parseChart(text){
       else if (k === 'slag' || k === 'strum') song.strum = v.toUpperCase().replace(/N/g, 'D').replace(/[^DU.]/g, '');
       else if (k === 'slagbyte') (song.strumAt ||= []).push({b: beat, pat: v.toUpperCase().replace(/N/g, 'D').replace(/[^DU.]/g, '')});   // nytt slagmönster från nästa takt
       else if (k === 'stämning' || k === 'stamning' || k === 'tuning') { const lv = v.toLowerCase(); const m = Object.keys(TUNINGS).find(n => n.toLowerCase() === lv || tunName(n).toLowerCase() === lv); song.tuning = m || 'Standard'; }
+      else if (k === 'plock' || k === 'pick') song.pick = parsePick(v);   // plockmönster + avsnitt, se PLOCKMOTOR
       else if (k === 'capo') song.capo = parseInt(v) || 0;
       else if (k === 'källa' || k === 'kalla' || k === 'source') song.source = v;
       else if (k === 'verifierad' || k === 'verified') song.verified = /^[jy]/i.test(v);   // ja/yes
@@ -980,10 +981,37 @@ function hardFromExpert(text, common, blocks){
   base.arrangement = 'Hard (from Expert)';
   return buildLevel(base, 4, true);
 }
+// Medium ur en riktig tabb (Hard-blocket, annars Expert): bara första intro-/riffavsnittet, högst 8 takter, resten ackord.
+// Kräver samma form, capo och stämning, och högst PICK_NPS_TAB toner per sekund. Annars tar plockmotorn vid om låten har plock:.
+const PICK_NPS_TAB = 3;
+function mediumFromTab(text, common, blocks){
+  const base = parseChart(text); if (base.events.some(e => e.type === 'note')) return null;
+  base.pick = null;   // riktig tabb går före plockmotorn
+  const header = common.filter(l => isHdr(l.trim()));
+  for (const lv of [4, 5]) {
+    const blk = blocks.find(b => b.levels.includes(lv)); if (!blk) continue;
+    const src = parseChart(header.concat(blk.lines).join('\n'));
+    if (Math.abs(src.totalBeats - base.totalBeats) > 1e-6 || src.capo !== base.capo || src.tuning !== base.tuning) continue;
+    for (const [i, s] of src.sections.entries()) {
+      if (!/intro|riff|förspel/i.test(s.label)) continue;
+      const a = s.beat, b = Math.min(i + 1 < src.sections.length ? src.sections[i+1].beat : src.totalBeats, a + 8*base.beats);
+      const nt = src.events.filter(e => e.type === 'note' && e.startB >= a - 1e-6 && e.startB < b - 1e-6);
+      if (nt.length < 4 || nt.length/((b - a)*base.spb) > PICK_NPS_TAB) continue;
+      const song = buildLevel(base, 3, false);
+      song.events = song.events.flatMap(e => [[e.startB, Math.min(e.endB, a)], [Math.max(e.startB, b), e.endB]].filter(([x, y]) => y - x > 1e-6).map(([x, y]) => ({chord: e.chord, startB: x, endB: y})))
+        .concat(nt.map(e => ({type: 'note', s: e.s, fret: e.fret, startB: e.startB, endB: Math.min(e.endB, b)})));
+      song.arrangement = 'Medium with a tab part';
+      song.note = 'Tab from the ' + LEVELS[lv] + ' version in ' + secName(s.label) + ', chords in the rest. ' + (base.note || '');
+      return finalize(song);
+    }
+  }
+  return null;
+}
 function songForLevel(text, L){
   const {common, blocks} = splitArr(text);
   const blk = blocks.find(b => b.levels.includes(L)) || (L === 6 ? blocks.find(b => b.levels.includes(5)) : null); // Master spelar Expert-versionen
   if (!blk && L === 4) { const auto = hardFromExpert(text, common, blocks); if (auto) return auto; }
+  if (!blk && L === 3 && blocks.length) { const auto = mediumFromTab(text, common, blocks); if (auto) return auto; }
   if (!blk) return buildLevel(parseChart(text), L, false);
   const header = common.filter(l => { const t = l.trim(); return isHdr(t); });
   const base = parseChart(header.concat(blk.lines).join('\n'));
@@ -1048,12 +1076,108 @@ function chordShortRuns(evs, min, total){
   return res;
 }
 
+// ── PLOCKMOTOR ──
+// Rubrikrad i låten:  plock: <mönster eller stil>[; Avsnitt, Avsnitt]     t.ex.  plock: B3231323; Intro, Vers
+// Mönster = en takt i lika långa delar. B = ackordets baston, A = växelbas, 4 3 2 1 = sträng (1 = ljusa e), . = förra tonen ringer.
+// Stil (när låtens eget mönster inte är känt): arpeggio, travis, vals, 68. Utan avsnitt plockas hela låten.
+// Tonerna byggs ur ackordens grepp på nivån, så Expert (utan capo) får barrégreppens toner och Medium de förenklade greppens.
+const PICK_STYLES = {arpeggio: 'B3231323', travis: 'B3A2B3A1', vals: 'B32123', '68': 'B32123'};
+const PICK_NPS = [0, 0, 0, 2.2, 3, 5.5, 5.5];   // högst så många toner per sekund på nivån (index = LEVELS)
+function parsePick(v){
+  const [a, secs] = v.split(';').map(x => x.trim()), key = a.toLowerCase();
+  const pat = PICK_STYLES[key] || (/^B[BA1-4.]+$/i.test(a) ? a.toUpperCase() : null);
+  return pat ? {pat, style: PICK_STYLES[key] ? key : null, secs: (secs || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean)} : null;
+}
+// Mönstret för nivån: för tätt = första halvan i halv fart (samma rörelse, långsammare). Medium: aldrig tätare än taktslagen.
+function pickPattern(pick, LL, beats, bpm){
+  let pat = pick.pat; const barSec = beats*60/bpm;
+  while (pat.length > 3 && pat.length % 2 === 0 && (pat.length/barSec > PICK_NPS[LL] || (LL === 3 && pat.length > beats))) pat = pat.slice(0, pat.length/2);
+  return pat.length/barSec > PICK_NPS[LL]*1.15 ? null : pat;
+}
+// Ackord utan grepp i SHAPES (t.ex. C#m7, Dadd9 efter att capot tagits bort): flyttbart barrégrepp med grundton på sträng 6 eller 5.
+const MOVABLE = {'':['022100','x02220'], m:['022000','x02210'], '7':['020100','x02020'], m7:['020000','x02010'], maj7:['021100','x02120'],
+  sus4:['022200','x02230'], sus2:[null,'x02200'], add9:['024100','x02420'], '6':['022120','x02222'], '7sus4':['020200','x02030']};
+function pickShape(name){
+  const nm = name.split('/')[0]; if (SHAPES[name] || SHAPES[nm]) return [...(SHAPES[name] || SHAPES[nm]).f].map(c => c === 'x' ? null : parseInt(c));
+  const r = rootOf(nm), m = r && MOVABLE[r.qual]; if (!m) return null;
+  return m.map((f, i) => { if (!f) return null; const n = (r.pc - (i ? 9 : 4) + 12) % 12; return {n, f: [...f].map(c => c === 'x' ? null : parseInt(c) + n)}; })
+    .filter(Boolean).sort((a, b) => a.n - b.n)[0].f;
+}
+// Vilken sträng och vilket band varje roll i mönstret är i ett ackord. null = inget känt grepp eller för få strängar: då slås ackordet.
+function pickVoicing(name, tuning){
+  const fr = pickShape(name);          // index 0 = sträng 6
+  if (!fr || UNIFORM[tuning] == null || tuning === 'Drop D') return null;
+  if (fr.filter(f => f != null).length < 4) return null;                  // kraftackord
+  const pcAt = (i, f) => (TUNINGS.Standard[i] + f) % 12, slash = name.includes('/') && !SHAPES[name] ? rootOf(name.split('/')[1]) : null;
+  const root = rootOf(name.split('/')[0]); if (!root) return null;
+  let bass = null;
+  if (slash) {
+    const pos = Math.min(...fr.filter(f => f)), c = [];
+    for (let i = 0; i < 3; i++) for (let f = 0; f <= 9; f++) if (pcAt(i, f) === slash.pc) c.push({i, f, d: (f === 0 ? 0 : Math.abs(f - pos)) + i*0.1});
+    c.sort((a, b) => a.d - b.d); bass = c[0] && c[0].d < 4.5 ? {i: c[0].i, f: c[0].f} : null;
+  } else for (let i = 0; i < 4 && !bass; i++) if (fr[i] != null && pcAt(i, fr[i]) === root.pc) bass = {i, f: fr[i]};
+  if (!bass) return null;
+  const on = i => i > bass.i && fr[i] != null, tr = [2, 3, 4, 5].filter(on); if (tr.length < 2) return null;
+  let alt = null;   // växelbas: helst kvinten på en annan bassträng
+  const fifth = (root.pc + 7) % 12;
+  for (const i of [1, 2, 0]) if (i !== bass.i && fr[i] != null && pcAt(i, fr[i]) === fifth) { alt = {i, f: fr[i]}; break; }
+  if (!alt) { const i = [2, 1].find(on); alt = i != null ? {i, f: fr[i]} : bass; }
+  const near = i => tr.reduce((b, x) => Math.abs(x - i) < Math.abs(b - i) ? x : b), v = {B: bass, A: alt};
+  for (const s of [4, 3, 2, 1]) { const i = near(6 - s); v[s] = {i, f: fr[i]}; }
+  return v;
+}
+// Avsnitten som plockas på nivån. Medium: bara något enstaka ställe (intro/mellanspel/outro, annars första plockade avsnittet), högst 8 takter var.
+function pickSpans(song, LL){
+  const S = song.sections.map((s, i) => ({label: s.label.toLowerCase().replace(/\s+\d+$/, ''), a: s.beat, b: i + 1 < song.sections.length ? song.sections[i+1].beat : song.totalBeats})).filter(s => s.b > s.a);
+  if (!S.length) S.push({label: '', a: 0, b: song.totalBeats});
+  let sp = S.filter(s => !song.pick.secs.length || song.pick.secs.includes(s.label));
+  if (LL === 3) {
+    // bara avsnitt med ackord som går att plocka, högst en fjärdedel av låten per ställe (minst 2, högst 8 takter)
+    sp = sp.filter(s => song.events.some(e => e.type !== 'note' && e.startB < s.b - 1e-6 && e.endB > s.a + 1e-6 && pickVoicing(e.chord, song.tuning)));
+    const max = song.beats*Math.max(2, Math.min(8, Math.floor(song.totalBeats/song.beats/4))), len = l => l.reduce((n, s) => n + Math.min(max, s.b - s.a), 0);
+    let calm = sp.filter(s => /^(intro|förspel|outro|slutet|mellanspel)$/.test(s.label)); calm = calm.length > 1 ? [calm[0], calm[calm.length-1]] : calm;
+    if (len(calm) < Math.min(max, 4*song.beats)) calm = calm.concat(sp.filter(s => !calm.includes(s)).slice(0, 1));
+    sp = calm.map(s => ({...s, b: Math.min(s.b, s.a + max)}));
+  }
+  return sp;
+}
+function addPicking(song, LL){
+  const pat = pickPattern(song.pick, LL, song.beats, song.bpm); if (!pat) return false;
+  const B = song.beats, step = B/pat.length, spans = pickSpans(song, LL), out = [], notes = [], picked = [], E = 1e-6;
+  song.events.filter(e => e.type !== 'note').forEach(e => {
+    const v = pickVoicing(e.chord, song.tuning);
+    let left = [[e.startB, e.endB]];
+    if (v) for (const s of spans) {
+      const a = Math.max(e.startB, s.a), z = Math.min(e.endB, s.b); if (z - a < E) continue;
+      for (let bar = Math.floor(a/B + E)*B; bar < z - E; bar += B) {           // mönstret börjar om vid varje takt och varje ackordbyte
+        const b0 = Math.max(a, bar), b1 = Math.min(z, bar + B); let last = null;
+        for (let k = 0; b0 + k*step < b1 - E; k++) {
+          const st = b0 + k*step, en = Math.min(b1, st + step), r = pat[k];
+          if (r === '.' && last) { last.endB = en; continue; }
+          notes.push(last = {type: 'note', s: 6 - v[r].i, fret: v[r].f, startB: st, endB: en});
+        }
+      }
+      picked.push({chord: e.chord, startB: a, endB: z});   // ackordet bakom plocket (kombinerat läge)
+      left = left.flatMap(([x, y]) => [[x, Math.min(y, a)], [Math.max(x, z), y]]).filter(([x, y]) => y - x > E);
+    }
+    left.forEach(([x, y]) => out.push({chord: e.chord, startB: x, endB: y}));
+  });
+  if (!notes.length) return false;
+  song.events = out.concat(notes); song.genPick = true; song.picked = picked;
+  song.arrangement = 'fingerpicking version';
+  song.note = 'Picking: ' + (song.pick.style ? 'a common ' + song.pick.style + ' pattern chosen for the game, not transcribed from the record' : 'the pattern is played on the chord shapes, not transcribed note for note')
+    + (LL === 3 ? ' (Medium: a few bars only)' : '') + '. ' + (song.note || '');
+  return true;
+}
+
 // Gör en version av låten för vald nivå
 function buildLevel(base, LL, explicit){
   const song = {...base, sections: base.sections.map(s => ({...s}))};
   const B = base.beats;
   if (explicit) { // eget arrangemang: inga automatiska förenklingar
-    song.events = base.events.map(e => ({...e})); song.level = LL; return finalize(song);
+    song.events = base.events.map(e => ({...e})); song.level = LL;
+    if (LL >= 3 && base.pick && !song.events.some(e => e.type === 'note')) addPicking(song, LL);   // eget block med bara ackord
+    return finalize(song);
   }
   const L = arrOf(LL);   // nedan: 0 = Beginner … 4 = Expert (Rookie bygger på Beginner, Master på Expert)
   // Rookie: samma version som Beginner men utan enstaka toner (och mycket förlåtande bedömning, se LEVEL_CFG)
@@ -1079,8 +1203,9 @@ function buildLevel(base, LL, explicit){
     }
   } else if (L === 1) {
     // Easy: tak på ackordbyten – högst ett ackord per 2 taktslag (ett per takt i 3/4 och 2/4).
+    // Snabba låtar (två slag under 0,9 s): ett per takt.
     // Ackordet som klingar längst i varje ruta behålls, inte det som råkar stå först.
-    chordGrid(evs, B >= 4 ? 2 : B, base.totalBeats).forEach(e => out.push(e));
+    chordGrid(evs, B >= 4 && 120/base.bpm >= 0.9 ? 2 : B, base.totalBeats).forEach(e => out.push(e));
   } else if (L === 2) {
     // Medium: ackord kortare än ett slag blir ett ackord per slag (längst klingande vinner); övriga behåller sin tid
     chordShortRuns(evs, 1, base.totalBeats).forEach(e => out.push(e));
@@ -1094,6 +1219,7 @@ function buildLevel(base, LL, explicit){
     song.capo = 0;
     song.note = 'Expert plays without a capo: the chords are moved up ' + n + ' semitone' + (n > 1 ? 's' : '') + ' (same sound, harder shapes). ' + (base.note || '');
   }
+  if (LL >= 3 && base.pick && !notes.length) addPicking(song, LL);
   const slots = B*2;
   // Slag: Beginner ett per takt → Easy ett per taktslag → Medium originalets nedslag → Hard/Expert originalmönstret
   const downs = base.strum.replace(/U/g, '.');
@@ -1474,6 +1600,26 @@ function matches(target){
   return coverage(target) >= cfg.cov;
 }
 
+// Plockad ton när andra strängar ringer kvar: detectPitch hör bara en ton åt gången (ofta basen). Här jämförs styrkan på just
+// tonens frekvens (grundton + två övertoner) nu och ~0,1 s tidigare. Ökar den tydligt, och mer än grannhalvtonerna, är tonen nyss anslagen.
+const RISE_N = 4096, RISE_GAP = 4800; let riseWin = null;
+function toneMag(end, f){   // Goertzel med Hannfönster
+  const c = 2*Math.cos(2*Math.PI*f/actx.sampleRate), st = end - RISE_N; let a = 0, b = 0;
+  for (let i = 0; i < RISE_N; i++) { const s = tdBuf[st + i]*riseWin[i] + c*a - b; b = a; a = s; }
+  return Math.sqrt(Math.max(0, a*a + b*b - c*a*b))*4/RISE_N;
+}
+function toneRise(midi){
+  const f = 440*Math.pow(2, (midi - 69)/12), E = tdBuf.length; let up = 0, pre = 0;
+  for (const [h, w] of [[1, 1], [2, 0.8], [3, 0.5]]) { const a = toneMag(E, f*h), b = toneMag(E - RISE_GAP, f*h); up += w*Math.max(0, a - b); pre += w*b; }
+  return {up, pre};
+}
+function noteRise(midi){
+  if (!tdBuf || !actx) return false;
+  riseWin ||= Float32Array.from({length: RISE_N}, (_, i) => 0.5 - 0.5*Math.cos(2*Math.PI*i/(RISE_N - 1)));
+  const r = toneRise(midi);
+  if (r.up < 0.3*r.pre || r.up < Math.max(det.gate || 0, 0.05*rms)) return false;
+  return ![-1, 1, -2, 2].some(d => toneRise(midi + d).up > r.up);
+}
 // Tonhöjd (för stämapparaten) – normaliserad autokorrelation (McLeod)
 const PW = 3072; let nsdf = null; // längre fönster = stabilare låga E (82 Hz ≈ 7 perioder)
 function detectPitch(){
@@ -1736,6 +1882,7 @@ function bothOf(text, L){
   if (L < 4) return null;
   let exp = songForLevel(text, 5), auto = false;
   const base = parseChart(text);
+  if (exp.genPick && L === 4) exp = songForLevel(text, 4);   // plockmotorn: nivåns eget (glesare) plock
   // Expert-tabben har annan capo än ackorden (t.ex. Expert utan capo): Hard använder då sin egen @Hard-tabb, om den har ackordens capo
   if (L === 4 && exp.hasNotes && exp.capo !== base.capo && splitArr(text).blocks.some(b => b.levels.includes(4))) {
     const h = songForLevel(text, 4); if (h.hasNotes && h.capo === base.capo) exp = h;
@@ -1748,10 +1895,10 @@ function bothOf(text, L){
   // tabb utan capo (eller lägre capo) än ackordschemat: ackorden flyttas upp så att de klingar lika
   const shift = base.capo - exp.capo;
   const B = base.beats, hasCh = new Set(exp.events.filter(e => e.type !== 'note').map(e => Math.floor(e.startB/B + 1e-6)));
-  const add = base.events.filter(e => e.type !== 'note' && !hasCh.has(Math.floor(e.startB/B + 1e-6))).map(e => ({chord: shift ? transposeChord(e.chord, shift) : e.chord, startB: e.startB, endB: e.endB}));
+  const add = exp.genPick ? exp.picked.map(e => ({...e})) : base.events.filter(e => e.type !== 'note' && !hasCh.has(Math.floor(e.startB/B + 1e-6))).map(e => ({chord: shift ? transposeChord(e.chord, shift) : e.chord, startB: e.startB, endB: e.endB}));
   if (!add.length) return null;
   const s = {...exp, events: exp.events.map(e => ({...e})).concat(add), level: L, both: true, autoTab: auto,
-    arrangement: auto ? 'Chords + tabs (tab made automatically from the recording – may be wrong)' : 'Chords + tabs'};
+    arrangement: exp.genPick ? 'Chords + fingerpicking' : auto ? 'Chords + tabs (tab made automatically from the recording – may be wrong)' : 'Chords + tabs'};
   if (auto) { s.note = 'Tab: made automatically from the recording (only single-note riffs/melody; the rest is chords). It can be wrong. ' + (base.note || ''); s.sections = base.sections.map(x => ({...x})); s.lyrics = base.lyrics; }
   finalize(s);
   const ch = s.events.filter(e => e.type !== 'note'), nt = s.events.filter(e => e.type === 'note');
@@ -1932,7 +2079,8 @@ function score(t){
   ev.forEach((e, i) => {
     if (e.grade) return;
     // träff kräver två analyser i rad (~35 ms) – ett enstaka anslagsbrus räknas inte
-    const inWin = t >= e.start - 0.15 && t < e.end && e.firstHit === null;
+    const early = e.type === 'note' ? Math.min(0.15, 0.35*(e.end - e.start)) : 0.15;   // täta toner: börja inte lyssna mitt i den förra
+    const inWin = t >= e.start - early && t < e.end && e.firstHit === null;
     e.streakF = inWin && hitTest(e) ? (e.streakF || 0) + 1 : 0;
     if (inWin && e.streakF >= 2) {
       e.firstHit = Math.max(0, t - e.start);
@@ -1983,7 +2131,7 @@ function score(t){
   }
 }
 function hitTest(e){
-  if (e.type === 'note') return (micOn || padOn) && det.sound && det.pitch != null && Math.abs(det.pitch - e.midi) < 0.6;
+  if (e.type === 'note') return (micOn || padOn) && det.sound && ((det.pitch != null && Math.abs(det.pitch - e.midi) < 0.6) || noteRise(e.midi));
   return matches(e.chord);
 }
 function pairStat(prev, e, delay, miss){
