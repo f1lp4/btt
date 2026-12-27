@@ -661,11 +661,11 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 
 <!-- ?v= byts när låtfilerna ändras, så att webbläsaren inte visar en gammal version -->
 <script src="songs.js?v=4"></script>
-<script src="songs-lib.js?v=25"></script>
-<script src="songs-gh.js?v=13"></script>
+<script src="songs-lib.js?v=26"></script>
+<script src="songs-gh.js?v=14"></script>
 <script src="songs-barn.js?v=2"></script>
 <script src="songs-tips.js?v=14"></script>
-<script src="songs-ug.js?v=10"></script>
+<script src="songs-ug.js?v=11"></script>
 <script src="songs-ug2.js?v=7"></script>
 <script src="songs-el.js?v=7"></script>
 <script src="songs-sp.js?v=5"></script>
@@ -1980,6 +1980,7 @@ function bothOf(text, L){
   // Hard använder sin egen @Hard-tabb när den finns och har ackordens capo (Expert kan ligga i ett annat läge eller sakna capo)
   if (L === 4 && exp.hasNotes && splitArr(text).blocks.some(b => b.levels.includes(4))) {
     const h = songForLevel(text, 4); if (h.hasNotes && h.capo === base.capo) exp = h;
+    else if (h.hasNotes && h.capo > base.capo) return null;   // @Hard med egen, högre capo (Hotel California): spelas som det står, med sina egna ackord
   }
   if (!exp.hasNotes && cur && cur.autoTab && cur.entry.text === text) {   // ingen egen tabb: den automatiska (osäker)
     const header = splitArr(text).common.filter(l => { const t = l.trim(); return isHdr(t); });
