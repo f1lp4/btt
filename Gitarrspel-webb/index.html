@@ -661,15 +661,15 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 
 <!-- ?v= byts när låtfilerna ändras, så att webbläsaren inte visar en gammal version -->
 <script src="songs.js?v=4"></script>
-<script src="songs-lib.js?v=26"></script>
-<script src="songs-gh.js?v=14"></script>
+<script src="songs-lib.js?v=27"></script>
+<script src="songs-gh.js?v=15"></script>
 <script src="songs-barn.js?v=2"></script>
 <script src="songs-tips.js?v=14"></script>
-<script src="songs-ug.js?v=11"></script>
+<script src="songs-ug.js?v=12"></script>
 <script src="songs-ug2.js?v=7"></script>
-<script src="songs-el.js?v=7"></script>
+<script src="songs-el.js?v=8"></script>
 <script src="songs-sp.js?v=5"></script>
-<script src="songs-sp2.js?v=6"></script>
+<script src="songs-sp2.js?v=7"></script>
 <script src="tutorials/ovningar.js?v=2"></script>
 <script>
 'use strict';
@@ -685,9 +685,11 @@ const TUNINGS = {
   'Helton ner':  [38,43,48,53,57,62],
   'Open G':      [38,43,50,55,59,62],
   'Open D':      [38,45,50,54,57,62],
-  'DADGAD':      [38,45,50,55,57,62]
+  'DADGAD':      [38,45,50,55,57,62],
+  'Drop C#':     [37,44,49,54,58,63],
+  'DADF#BE':     [38,45,50,54,59,64]
 };
-const UNIFORM = {'Standard':0, 'Halvton ner':-1, 'Helton ner':-2, 'Drop D':0}; // där vanliga grepp gäller
+const UNIFORM = {'Standard':0, 'Halvton ner':-1, 'Helton ner':-2, 'Drop D':0, 'Drop C#':-1}; // där vanliga grepp gäller
 // Visningsnamn på engelska. Nycklarna ovan är kvar på svenska så att låtfilerna (stämning: Halvton ner …) fungerar.
 const TUN_EN = {'Halvton ner':'Half step down', 'Helton ner':'Whole step down'};
 const tunName = n => TUN_EN[n] || n;
@@ -1183,7 +1185,7 @@ function pickShape(name){
 // Vilken sträng och vilket band varje roll i mönstret är i ett ackord. null = inget känt grepp eller för få strängar: då slås ackordet.
 function pickVoicing(name, tuning){
   const fr = pickShape(name);          // index 0 = sträng 6
-  if (!fr || UNIFORM[tuning] == null || tuning === 'Drop D') return null;
+  if (!fr || UNIFORM[tuning] == null || /^Drop/.test(tuning)) return null;
   if (fr.filter(f => f != null).length < 4) return null;                  // kraftackord
   const pcAt = (i, f) => (TUNINGS.Standard[i] + f) % 12, slash = name.includes('/') && !SHAPES[name] ? rootOf(name.split('/')[1]) : null;
   const root = rootOf(name.split('/')[0]); if (!root) return null;
