@@ -197,6 +197,9 @@ body.playing #tutBtn{display:inline-block}
 #rap{width:min(520px,94vw);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
 #rap::backdrop{background:rgba(0,0,0,.6)}
 #rap h3{margin:0 0 6px}
+.gPair{display:inline-flex}.gPair .btn:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.gPair .gX{border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid rgba(0,0,0,.35);padding-left:8px;padding-right:8px;opacity:.65}.gPair .gX:hover{opacity:1}
+.btn.gOff{opacity:.5;text-decoration:line-through}
 #rap .chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 #rap .chips .btn.on{background:#f5b041;color:#111;border-color:#f5b041}
 #rap textarea{width:100%;box-sizing:border-box;background:#0d1014;color:inherit;border:1px solid var(--line);border-radius:6px;padding:8px;font:16px 'Segoe UI',sans-serif;margin-bottom:12px}
@@ -529,7 +532,7 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 <section class="screen" id="scrLib">
   <div class="bar">
     <button class="btn primary" id="newSong">+ New song</button>
-    <span class="muted">The badge shows the difficulty of the song as written. You pick the level when you play. The Library is for practice – score and crowd are in Career.</span>
+    <span class="muted">The badge (1–10) shows how hard the song is on the level you have chosen. Start at the top and work your way down, then move up a level. The Library is for practice – score and crowd are in Career.</span>
   </div>
   <div class="bar"><input type="search" id="libSearch" placeholder="🔍 Search title, artist, genre or chord…  ( / )" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px;max-width:460px;background:#14171b;border:1px solid #2c3139;border-radius:6px;color:#e8eaed;padding:7px 10px;font-size:14px"><span class="muted" id="libCount"></span></div>
   <div class="bar" id="libCtl"></div>
@@ -1346,6 +1349,62 @@ function classify(song){
   const final = Number.isFinite(song.diff) ? song.diff : score;   // handsatt poäng om låten har svårighet:
   const level = final < 7.5 ? 'Beginner' : final < 11 ? 'Easy' : final < 15 ? 'Medium' : final < 20 ? 'Hard' : 'Expert';
   return {level, score: final, auto: score, cpm};
+}
+
+// ---------- Svårighet i biblioteket ----------
+// Räknas på den version man faktiskt spelar på vald nivå (songForLevel), inte på låten som den är skriven.
+// classify() ovan (med handsatt svårighet:) styr bara karriärens ordning. Ackorddel C: svåraste greppet, snittgreppet, antal grepp,
+// hur tätt ackorden byts och slagen. Tabbdel T: toner per sekund och nya grepp per sekund. Den svåraste delen väger tyngst.
+const TONE = {Em:.5,E:.8,Am:.8,A:1,D:1,G:1,C:1.1,Dm:1.3,Em7:.6,Am7:.8,A7:.9,E7:.8,D7:1.2,G7:1.3,C7:1.8,B7:1.8,Cadd9:1.1,Fmaj7:1.5,Asus2:.9,Asus4:1,Dsus2:.9,Dsus4:1.1,Esus4:1};
+const isPow = c => /^[A-G][#b]?5$/.test(c);
+const isClosed = c => { if (isPow(c) || TONE[c] != null) return false; const s = shapeOf(c); return !s || isBarre(c) || !s.f.includes('0'); };   // barré, även A-formen (Bm, Bb, C#m) som isBarre inte räknar
+function gripCost(c){
+  if (TONE[c] != null) return TONE[c];
+  if (isPow(c)) return 1.8;
+  const s = shapeOf(c); if (!s) return 3.2;
+  return isBarre(c) ? 3.6 : isClosed(c) ? 3.3 : 1.7;
+}
+const GRADE_MAX = [2.6, 3.2, 3.8, 4.5, 5.2, 6, 7, 8, 9.5];   // gränser för grad 1-9, däröver 10
+const GRADE_TXT = ['Not graded', 'Very easy', 'Very easy', 'Easy', 'Easy', 'Medium', 'Medium', 'Hard', 'Hard', 'Very hard', 'Very hard'];
+const GRADE_CLS = ['', 'Beginner', 'Beginner', 'Easy', 'Easy', 'Medium', 'Medium', 'Hard', 'Hard', 'Expert', 'Expert'];
+function rateSong(song){
+  const ev = song.events; if (!ev.length) return {r: 0, grade: 1, why: ''};
+  const t0 = ev[0].start, span = Math.max(1, Math.max(...ev.map(e => e.end)) - t0);
+  if (ev.length < 4 && span > 60) return {r: 99, grade: 0, why: 'only one or two chords are written for the whole song'};   // platshållare, inte en lätt låt
+  const ch = ev.filter(e => e.type !== 'note'), st = [], last = {}; let pos = null;
+  ev.forEach(e => { if (e.type !== 'note') return; const l = st[st.length-1]; if (l && Math.abs(l.t - e.start) < .012) l.n.push(e); else st.push({t: e.start, n: [e]}); });
+  st.forEach((s, j) => {   // kostnad per anslag: nya band att gripa, strängbyte och hopp längs halsen
+    let nw = 0; s.c = 0;
+    s.n.forEach(e => { const h = last[e.s]; if (e.fret > 0 && (!h || h.f !== e.fret || s.t - h.t > 3)) nw++; last[e.s] = {f: e.fret, t: s.t}; });
+    if (nw) s.c += .8 + .25*(nw - 1);
+    if (j && s.n.length < 3 && st[j-1].n[0].s !== s.n[0].s) s.c += .25;
+    const fr = s.n.filter(e => e.fret > 0).map(e => e.fret);
+    if (fr.length) { const m = Math.min(...fr); if (pos != null && Math.abs(m - pos) > 3) s.c += Math.min(1, .2*(Math.abs(m - pos) - 3)); pos = m; }
+  });
+  const W = 8, cw = [], nw = [], mw = [];   // 8 sekunder åt gången: det är de täta partierna som avgör
+  for (let a = t0; a < t0 + span; a += 4) {
+    let c = 0, q = 0, m = 0; const b = a + W;
+    ch.forEach((e, j) => { const p = j && ch[j-1].chord; if (!p || p === e.chord || e.start < a || e.start >= b) return;
+      c += isPow(p) && isPow(e.chord) ? .7 : isClosed(p) && isClosed(e.chord) ? 2 : .3 + (gripCost(p) + gripCost(e.chord))*.4; });
+    st.forEach(s => { if (s.t >= a && s.t < b) { q++; m += s.c; } });
+    cw.push(c/W); nw.push(q/W); mw.push(m/W);
+  }
+  const P = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p*s.length))] : 0; };
+  const names = [...new Set(ch.map(e => e.chord))], cost = names.map(gripCost), dur = ch.reduce((x, e) => x + e.end - e.start, 0), share = dur/span;
+  const mean = dur ? ch.reduce((x, e) => x + (e.end - e.start)*gripCost(e.chord), 0)/dur : 0;
+  const strokes = ch.length ? [...song.strum].filter(c => c !== '.').length/song.beats*song.bpm/60 : 0;
+  const C = ch.length ? .5*Math.max(...cost)*Math.min(1, share*3) + .6*mean + .13*Math.min(12, names.length) + 2.3*P(cw, .85) + .35*Math.max(0, strokes - 1.5)*Math.min(1, share*2) : 0;
+  const T = st.length ? .8 + .5*P(nw, .9) + 1.3*P(mw, .9) + (song.tuning !== 'Standard' ? .2 : 0) : 0;
+  const r = Math.max(C, T) + .18*Math.min(C, T), k = GRADE_MAX.findIndex(g => r < g), nBarre = names.filter(isClosed).length;
+  const why = [names.length ? names.length + (names.length === 1 ? ' chord' : ' chords') : '', nBarre ? nBarre + ' barre' : names.length ? 'no barre' : '',
+    st.length ? 'picking up to ' + P(nw, .9).toFixed(1) + ' notes/s' : ''].filter(Boolean).join(', ');
+  return {r, C, T, grade: k < 0 ? 10 : k + 1, why};
+}
+const rateCache = new Map();
+function rateFor(s, L){
+  const k = L + '|' + s.id, c = rateCache.get(k); if (c && c.text === s.text) return c.v;
+  let v; try { v = rateSong(songForLevel(s.text, L)); } catch (e) { v = rateSong(s.song); }
+  rateCache.set(k, {text: s.text, v}); return v;
 }
 
 function allSongs(){
@@ -2891,11 +2950,13 @@ function broadGenre(sg){
   return 'Other';
 }
 const lib = Object.assign({tab:'songs', sort:'level', genre:''}, store.get('lib', {}));
+lib.hide = (Array.isArray(lib.hide) ? lib.hide : []).filter(g => GENRES.includes(g));   // genrer som inte ska visas
+const libLevel = () => Math.min(LEVELS.length - 1, Math.max(MIN_LEVEL, store.get('level', 2)));
 let libQ = '';   // söktext (sparas inte mellan besök)
 // Alla ord i sökningen måste finnas någonstans i titel, artist, genre, ackord, nivå eller stämning
 function libMatch(s){
   if (!libQ) return true;
-  const sg = s.song, hay = [sg.title, sg.artist, sg.genre, genreName(sg.genre), broadGenre(sg), s.cls.level, tunName(sg.tuning), sg.capo ? 'capo ' + sg.capo : '', (sg.chords || []).join(' ')].join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const sg = s.song, hay = [sg.title, sg.artist, sg.genre, genreName(sg.genre), broadGenre(sg), isEx(s) ? s.cls.level : GRADE_TXT[rateFor(s, libLevel()).grade], tunName(sg.tuning), sg.capo ? 'capo ' + sg.capo : '', (sg.chords || []).join(' ')].join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return libQ.split(/\s+/).every(w => hay.includes(w));
 }
 if (lib.genre && !GENRES.includes(lib.genre)) lib.genre = '';   // sparat filter med gammalt svenskt namn
@@ -2904,9 +2965,10 @@ const guitarOf = s => s.song.guitar || (s.id.startsWith('gh-') || (s.song.venue 
 function songCard(s){
   const b = bestFor(s.id), sg = s.song;
   const bestTxt = Object.entries(b).map(([lv, p]) => `${lv} ${p}%`).join(', ');
+  const g = isEx(s) ? null : rateFor(s, libLevel());
   const d = document.createElement('div'); d.className = 'card';
   d.innerHTML = `<h3>${esc(sg.title)}</h3><div class="muted">${esc(sg.artist)}${sg.genre ? ' · ' + esc(genreName(sg.genre)) : ''}</div>
-    <div class="row"><span class="badge lv-${s.cls.level}">${s.cls.level}</span>
+    <div class="row">${g ? `<span class="badge lv-${GRADE_CLS[g.grade]}" title="${g.grade ? `Difficulty ${g.grade} of 10 when played on ${LEVELS[libLevel()]}` : 'Not graded'}: ${g.why}">${g.grade ? g.grade + '/10 ' : ''}${GRADE_TXT[g.grade]}</span>` : `<span class="badge lv-${s.cls.level}">${s.cls.level}</span>`}
       <span class="badge" style="background:${guitarOf(s) === 'el' ? '#5a1424' : '#3a2a12'}">${guitarOf(s) === 'el' ? '⚡ Electric' : '🪕 Acoustic'}</span>
       ${sg.venue ? `<span class="badge">Venue ${sg.venue}${sg.boss ? ' 👑' : ''}</span>` : ''}
       ${sg.capo ? `<span class="badge" style="background:#4a3a12">Capo ${sg.capo}</span>` : ''}
@@ -2930,17 +2992,21 @@ function renderLib(){
   const chip = (on, txt, data) => `<button class="btn small${on ? ' primary' : ''}" ${data}>${txt}</button>`;
   let ctl = chip(lib.tab === 'songs', `🎵 Songs (${songs.length})`, 'data-tab="songs"') + chip(lib.tab === 'ex', `📁 Exercises (${ex.length})`, 'data-tab="ex"');
   if (lib.tab === 'songs') {
-    ctl += `<span class="sep"></span><label class="muted">Sort by</label><select id="libSort">
+    ctl += `<span class="sep"></span><label class="muted">I play on</label><select id="libLevel">${LEVELS.map((n, i) => i < MIN_LEVEL ? '' : `<option value="${i}">${n}</option>`).join('')}</select>
+      <label class="muted">Sort by</label><select id="libSort">
       <option value="level">Difficulty</option><option value="artist">Artist</option><option value="genre">Genre</option><option value="title">Title</option></select>
       <span class="sep"></span>` + chip(!lib.gt, 'All guitars', 'data-gt=""') + chip(lib.gt === 'akustisk', `🪕 Acoustic (${songs.filter(s => guitarOf(s) === 'akustisk').length})`, 'data-gt="akustisk"') + chip(lib.gt === 'el', `⚡ Electric (${songs.filter(s => guitarOf(s) === 'el').length})`, 'data-gt="el"') +
       `<span class="sep"></span>` + (SPEL ? '' : chip(!lib.done, 'All', 'data-done=""') + chip(lib.done === 'ja', `✅ Done (${songs.filter(s => isDone(s.id)).length})`, 'data-done="ja"') + chip(lib.done === 'nej', `To check (${songs.filter(s => !isDone(s.id)).length})`, 'data-done="nej"')) +
-      `<span class="sep"></span>` + chip(!lib.genre, 'All', 'data-genre=""') +
+      `<span class="sep"></span>` + chip(!lib.genre, lib.hide.length ? 'All shown' : 'All', 'data-genre=""') +
       GENRES.map(g => [g, songs.filter(s => broadGenre(s.song) === g).length]).filter(([, n]) => n)
-        .map(([g, n]) => chip(lib.genre === g, `${g} (${n})`, `data-genre="${g}"`)).join('');
+        .map(([g, n]) => lib.hide.includes(g) ? `<button class="btn small gOff" data-ghide="${g}" title="Hidden – click to show again">🚫 ${g} (${n})</button>`
+          : `<span class="gPair">${chip(lib.genre === g, `${g} (${n})`, `data-genre="${g}" title="Show only ${g}"`)}<button class="btn small gX" data-ghide="${g}" title="Hide ${g}" aria-label="Hide ${g}">✕</button></span>`).join('');
   }
   $('#libCtl').innerHTML = ctl;
   $('#libCtl').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { lib.tab = b.dataset.tab; renderLib(); });
   $('#libCtl').querySelectorAll('[data-genre]').forEach(b => b.onclick = () => { lib.genre = b.dataset.genre; renderLib(); });
+  $('#libCtl').querySelectorAll('[data-ghide]').forEach(b => b.onclick = () => { const g = b.dataset.ghide; if (lib.hide.includes(g)) lib.hide = lib.hide.filter(x => x !== g); else { lib.hide.push(g); if (lib.genre === g) lib.genre = ''; } renderLib(); });
+  if ($('#libLevel')) { $('#libLevel').value = String(libLevel()); $('#libLevel').onchange = e => { store.set('level', +e.target.value); renderLib(); }; }
   $('#libCtl').querySelectorAll('[data-gt]').forEach(b => b.onclick = () => { lib.gt = b.dataset.gt; renderLib(); });
   $('#libCtl').querySelectorAll('[data-done]').forEach(b => b.onclick = () => { lib.done = b.dataset.done; renderLib(); });
   if ($('#libSort')) { $('#libSort').value = lib.sort; $('#libSort').onchange = e => { lib.sort = e.target.value; renderLib(); }; }
@@ -2949,14 +3015,18 @@ function renderLib(){
     const cats = EX_ORDER.concat([...new Set(ex.map(exCat))].filter(c => !EX_ORDER.includes(c)));
     groups = cats.map(c => [c, ex.filter(s => exCat(s) === c && libMatch(s))]);
   } else {
-    const L = songs.filter(s => (!lib.genre || broadGenre(s.song) === lib.genre) && (!lib.gt || guitarOf(s) === lib.gt) && (!lib.done || isDone(s.id) === (lib.done === 'ja')) && libMatch(s));
+    const L = songs.filter(s => !lib.hide.includes(broadGenre(s.song)) && (!lib.genre || broadGenre(s.song) === lib.genre) && (!lib.gt || guitarOf(s) === lib.gt) && (!lib.done || isDone(s.id) === (lib.done === 'ja')) && libMatch(s));
     const by = (a, b, k) => (a.song[k] || '').localeCompare(b.song[k] || '', 'en');
     if (lib.sort === 'artist') {
       L.sort((a, b) => by(a, b, 'artist') || by(a, b, 'title'));
       groups = [...new Set(L.map(s => s.song.artist || 'Unknown'))].map(a => [a, L.filter(s => (s.song.artist || 'Unknown') === a)]);
     } else if (lib.sort === 'genre') groups = GENRES.map(g => [g, L.filter(s => broadGenre(s.song) === g)]);
     else if (lib.sort === 'title') groups = [['', L.sort((a, b) => by(a, b, 'title'))]];
-    else groups = LEVELS.map(lv => [lv, L.filter(s => s.cls.level === lv)]);
+    else {   // lättast → svårast på den nivå man spelar
+      const R = new Map(L.map(s => [s, rateFor(s, libLevel())])); L.sort((a, b) => R.get(a).r - R.get(b).r);
+      groups = GRADE_TXT.map((t, g) => [g ? `${g}/10 ${t}` : 'Not graded – the chart is only a placeholder', L.filter(s => R.get(s).grade === g)]);
+      groups.push(groups.shift());
+    }
   }
   const grid = $('#songGrid'); grid.innerHTML = '';
   const shown = groups.reduce((n, [, it]) => n + it.length, 0);
