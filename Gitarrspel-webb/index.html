@@ -2426,8 +2426,8 @@ function parseLrc(txt){
   const out = [];
   for (const row of (txt || '').split(/\r?\n/)) {
     const m = row.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/); if (!m) continue;
-    const text = m[3].trim(); if (!text) continue;
-    out.push({abs: parseInt(m[1])*60 + parseFloat(m[2]), text});
+    let text = m[3].trim(), t = parseInt(m[1])*60 + parseFloat(m[2]), d; while ((d = text.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/))) { t = d[1]*60 + +d[2]; text = d[3].trim(); } if (!text) continue;   // två tider på raden: den sista är sångens
+    out.push({abs: t, text});
   }
   return out.map((l, i) => {
     const next = out[i+1] ? out[i+1].abs : l.abs + 4;
@@ -2443,7 +2443,7 @@ async function loadLrc(entry, base){
     const r = await fetch('texter/' + encodeURIComponent(entry.id) + '.json?' + Date.now());
     if (r.ok) { const j = await r.json(); fromDisk = true; cache[entry.id] = j.synced ?? null; store.set('lrc', cache); if (j.plain !== undefined) { pcache[entry.id] = j.plain; store.set('lrcPlain', pcache); } }
   } catch {}
-  await loadLrcNet(entry, base);
+  await loadLrcNet(entry, base, fromDisk);
   // 2) spara det som hämtats (även "ingen text" = null, så att vi inte frågar igen)
   const c2 = store.get('lrc', {}), p2 = store.get('lrcPlain', {});
   if (!fromDisk && c2[entry.id] !== undefined && (c2[entry.id] || p2[entry.id] !== undefined)) {
@@ -2451,9 +2451,13 @@ async function loadLrc(entry, base){
     fetch('api/text/' + entry.id, {method: 'POST', body: JSON.stringify(body)}).catch(() => {});
   }
 }
-async function loadLrcNet(entry, base){
+async function loadLrcNet(entry, base, fromDisk){
   const cache = store.get('lrc', {});
   let synced = cache[entry.id];
+  const lid = (SYNK[entry.id] || {}).lrcId, got = store.get('lrcIds', {});   // lrcId = exakt textversion hos lrclib, när första träffen är en annan inspelning (t.ex. live)
+  if (lid && !fromDisk && got[entry.id] !== lid) {
+    try { const j = await (await fetch('https://lrclib.net/api/get/' + lid)).json(); if (j.syncedLyrics) { synced = cache[entry.id] = j.syncedLyrics; store.set('lrc', cache); got[entry.id] = lid; store.set('lrcIds', got); } } catch {}
+  }
   if (synced === undefined) {
     try {
       const q = `track_name=${encodeURIComponent(base.title)}&artist_name=${encodeURIComponent(base.artist)}`;
