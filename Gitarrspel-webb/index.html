@@ -661,13 +661,13 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
 
 <!-- ?v= byts när låtfilerna ändras, så att webbläsaren inte visar en gammal version -->
 <script src="songs.js?v=4"></script>
-<script src="songs-lib.js?v=29"></script>
-<script src="songs-gh.js?v=16"></script>
+<script src="songs-lib.js?v=30"></script>
+<script src="songs-gh.js?v=17"></script>
 <script src="songs-barn.js?v=2"></script>
-<script src="songs-tips.js?v=15"></script>
+<script src="songs-tips.js?v=16"></script>
 <script src="songs-ug.js?v=13"></script>
-<script src="songs-ug2.js?v=9"></script>
-<script src="songs-el.js?v=10"></script>
+<script src="songs-ug2.js?v=10"></script>
+<script src="songs-el.js?v=11"></script>
 <script src="songs-sp.js?v=5"></script>
 <script src="songs-sp2.js?v=8"></script>
 <script src="tutorials/ovningar.js?v=2"></script>
@@ -1927,6 +1927,7 @@ function startPlay(entry, venue){
   base.offset = ys.offset ?? base.offset;
   base.stretch = ys.stretch ?? 1;   // >1 = inspelningen är långsammare än låtens BPM
   base.tm = Array.isArray(ys.tm) && ys.tm.length > 8 ? ys.tm : null;   // tidskarta (slag → tid) från analysen/redigeringsläget
+  base.lyr = Array.isArray(ys.lyr) && ys.lyr.length ? ys.lyr : null;   // flyttade textrader (redigeringsläget eller textskift.json)
   const L = venue ? careerLevel() : Math.min(LEVELS.length - 1, Math.max(MIN_LEVEL, store.get('level', 2)));
   cur = {entry, base, venue, lrc: null}; lyrKey = '';
   loadLrc(entry, base);
