@@ -69,6 +69,15 @@ details.fold>summary:hover{color:var(--text,#e8eaed)}
 #tmBar .btn.on{background:#f5b041;color:#111}
 body.tmedit #lane{cursor:grab}
 body.tmedit #lyrBox{bottom:110px;opacity:.85}
+/* loopmärke + zoomknappar på banan (knapparna syns bara när låten står still) */
+#viewBar{position:absolute;right:8px;bottom:8px;z-index:4;display:none;gap:6px;align-items:center}
+#viewBar.on{display:flex}
+#viewBar button{font:600 14px 'Segoe UI',sans-serif;color:#e8eaed;background:rgba(14,16,20,.88);border:1px solid #3a3f48;border-radius:8px;min-width:36px;height:34px;padding:0 10px;cursor:pointer;touch-action:manipulation}
+#viewBar button:hover{border-color:#7fd3e6}
+#viewBar #loopChip{border-color:#4fc3d9;color:#a9e4f1}
+#viewBar.play .z{display:none}
+@media(pointer:coarse){#viewBar button{height:40px;min-width:42px}}
+body.sheet #viewBar,body.tmedit #viewBar{display:none}
 body.tmedit #lane.dragging{cursor:grabbing}
 #below{display:flex;gap:24px;align-items:flex-start;margin-top:12px;flex-wrap:wrap}
 #diagrams{display:flex;gap:24px;align-items:flex-end;min-height:120px}
@@ -465,7 +474,8 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
     </details>
     <details class="pop"><summary title="Song info and shortcuts">ⓘ</summary>
     <div class="panel"><div class="help" id="playNote" style="margin-top:0"></div>
-      <div class="help"><kbd>Space</kbd> start/pause · <kbd>R</kbd> restart · <span class="red"><kbd>T</kbd> first chord / chorus (sync) · <kbd>[</kbd> <kbd>]</kbd> chords one beat earlier / later · </span><kbd>Esc</kbd> back</div></div>
+      <div class="help"><kbd>Space</kbd> start/pause · <kbd>R</kbd> restart · <span class="red"><kbd>T</kbd> first chord / chorus (sync) · <kbd>[</kbd> <kbd>]</kbd> chords one beat earlier / later · </span><kbd>Esc</kbd> back</div>
+      <div class="help"><b>Loop:</b> drag across the bar numbers at the top of the lane, or tap the first bar and then the last. Drag an edge to adjust. · <b>Zoom</b> (when paused): <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd>, pinch or Ctrl+wheel. Drag to look around, tap to move the playhead.</div></div>
     </details>
     <button class="btn" id="toTune" title="Tune guitar">Tune</button>
     <button class="btn primary" id="startBtn">Start</button>
@@ -575,6 +585,12 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
     <canvas id="lane"></canvas>
     <div id="ytWrap"><div id="ytPlayer"></div></div>
     <div id="lyrBox"></div>
+    <div id="viewBar">
+      <button id="loopChip" title="Remove the loop"></button>
+      <button class="z" id="zOut" title="Zoom out (−)">−</button>
+      <button class="z" id="zFit" title="See the whole song (0)">Whole song</button>
+      <button class="z" id="zIn" title="Zoom in (+)">+</button>
+    </div>
     <div id="sheet"></div>
     <div id="tmBar">
       <b>✏️ Timing</b>
@@ -1990,6 +2006,7 @@ function startPlay(entry, venue){
   base.lyr = Array.isArray(ys.lyr) && ys.lyr.length ? ys.lyr : null;   // flyttade textrader (redigeringsläget eller textskift.json)
   const L = venue ? careerLevel() : Math.min(LEVELS.length - 1, Math.max(MIN_LEVEL, store.get('level', 2)));
   cur = {entry, base, venue, lrc: null}; lyrKey = '';
+  G.barSel = null; $('#part').value = ''; Z = null; V.snap = true; ptrs.clear(); seekDrag = selDrag = panDrag = pinch = null;
   loadLrc(entry, base);
   // automatisk tabb ur inspelningen (btt-analys/tabba.py) – används av 🎼 när låten saknar egen tabb
   fetch('analys/tabb/' + encodeURIComponent(entry.id) + '.json?' + Date.now()).then(r => r.ok ? r.json() : null).then(j => {
@@ -2098,14 +2115,29 @@ function buildPartSel(){
   const sel = $('#part'), keep = sel.value, lib = !cur.venue;
   sel.style.display = lib ? '' : 'none'; $('#partLoopL').style.display = lib ? '' : 'none';
   sel.innerHTML = '<option value="">Whole song</option>' + (lib ? partList().map((p, i) => `<option value="${i}">${esc(p.name)} · bars ${barAt(cur.song, p.b0) + 1}–${barAt(cur.song, p.b1 - 1e-3) + 1}</option>`).join('') : '');
+  if (G.barSel) { const n = barCount(cur.song); if (!lib || G.barSel[0] >= n) G.barSel = null; else G.barSel[1] = Math.min(n - 1, G.barSel[1]); }
+  if (G.barSel) sel.insertAdjacentHTML('beforeend', `<option value="bars">🔁 ${barsTxt(G.barSel)}</option>`);
   sel.value = [...sel.options].some(o => o.value === keep) ? keep : '';
 }
 function curPart(){
   const v = $('#part').value; if (v === '' || cur.venue) return null;
+  if (v === 'bars') { if (!G.barSel) return null; const s = cur.song, b0 = barStart(s, G.barSel[0]), b1 = Math.min(s.totalBeats, barStart(s, G.barSel[1] + 1));
+    return {bars: true, b0, b1, t0: tOf(s, b0), t1: tOf(s, b1), loop: $('#partLoop').checked}; }
   const p = partList()[+v]; if (!p) return null;
   return {...p, t0: tOf(cur.song, p.b0), t1: tOf(cur.song, p.b1), loop: $('#partLoop').checked};
 }
-$('#part').onchange = () => { if (G.running) { G.running = false; if (player) player.pauseVideo(); } resetRun(); };
+const barCount = s => barAt(s, s.totalBeats - 1e-3) + 1;
+const barsTxt = ([a, b]) => a === b ? 'Bar ' + (a + 1) : `Bars ${a + 1}–${b + 1}`;
+// markera takter att loopa (null = ta bort). Vyn står kvar, spelpositionen flyttas till loopens början.
+function setBars(sel){
+  const t = songTime(); freeView(t);
+  if (G.running) { G.running = false; if (player && ytReady) player.pauseVideo(); }
+  G.barSel = sel; buildPartSel(); $('#part').value = sel ? 'bars' : '';
+  if (sel) $('#partLoop').checked = true;
+  resetRun();
+  seekSet(sel ? G.part.t0 : t); V.snap = true;
+}
+$('#part').onchange = () => { if ($('#part').value !== 'bars' && G.barSel) { const v = $('#part').value; G.barSel = null; buildPartSel(); $('#part').value = v; } if (G.running) { G.running = false; if (player) player.pauseVideo(); } resetRun(); };
 G.roman = false;   // romerska siffror borttagna (2026-12-11)
 G.theory = store.get('theoryOn', false); $('#theoryOn').checked = G.theory;
 $('#theoryOn').onchange = () => { G.theory = $('#theoryOn').checked; store.set('theoryOn', G.theory); };
@@ -2174,7 +2206,14 @@ function startOrPause(){
   if (!cur) return;
   ensureCtx();
   if (G.done) resetRun();
+  // flyttad utanför loopen/delen: börja om från delens början
+  const utanfor = x => G.part && x != null && (x < G.part.t0 - 5 || x >= G.part.t1 - 0.05 || Math.abs(x - G.part.t0) < 1e-3);
+  if (G.running && G.paused && G.seekMoved && utanfor(G.pausedAt)) resetRun();
+  if (!G.running && utanfor(G.seekStart)) G.seekStart = null;
+  if (!G.running || G.paused) Z = null;   // tillbaka till vanlig vy när låten går
   if (!G.running) {
+    // inräkning: 3 s, men bara en takt (1–3 s) mellan varven när markerade takter loopas
+    const lead = G.lap && G.part && G.part.bars ? Math.max(1, Math.min(3, G.part.t0 - tOf(cur.song, barStart(cur.song, barAt(cur.song, G.part.b0) - 1)))) : 3;
     G.mode = $('#mode').value; G.speed = parseFloat($('#speed').value);
     G.running = true; G.paused = false;
     if (G.mode === 'yt' && player && ytReady) {
@@ -2187,7 +2226,7 @@ function startOrPause(){
         G.syncTimer = setTimeout(() => { if (G.syncing && G.running && !G.paused) player.playVideo(); }, 3000);
       } else {
         const st = cur.base.stretch || 1, tv0 = -cur.base.offset/st;   // schematid när videon är på 0 s
-        const ts = G.seekStart != null ? G.seekStart - 1 : (G.part ? G.part.t0 : 0) - 3;   // 3 s nedräkning före låten/delen (1 s efter dra)
+        const ts = G.seekStart != null ? G.seekStart - 1 : (G.part ? G.part.t0 : 0) - lead;   // 3 s nedräkning före låten/delen (1 s efter dra)
         if (tv0 > ts) {
           // videon börjar för sent för en hel 3-2-1: räkna ner med klockan och starta videon från 0 när den ska in
           player.seekTo(0, true); player.pauseVideo();
@@ -2199,7 +2238,7 @@ function startOrPause(){
         }
       }
     } else {
-      G.mode = 'metro'; G.t0 = G.seekStart != null ? G.seekStart - 1 : (G.part ? G.part.t0 : 0) - 3; G.clockStart = actx.currentTime + 0.05;
+      G.mode = 'metro'; G.t0 = G.seekStart != null ? G.seekStart - 1 : (G.part ? G.part.t0 : 0) - lead; G.clockStart = actx.currentTime + 0.05;
       G.nextBeat = Math.ceil(bOf(cur.song, G.t0));
     }
     G.seekStart = null; pianoMute();
@@ -2231,7 +2270,11 @@ function scheduleClicks(t){
   }
 }
 
+function newLap(){   // nästa varv i loopen; spelaren kan rapportera den gamla tiden en stund efter hoppet (se score)
+  resetRun(); G.lap = true; startOrPause(); G.lap = false; G.lapAt = performance.now();
+}
 function score(t){
+  if (G.lapAt) { if (G.part && t > G.part.t1 - 0.05 && performance.now() - G.lapAt < 3000) return; G.lapAt = 0; }
   const ev = cur.song.events, cfg = LEVEL_CFG[cur.song.level];
   ev.forEach((e, i) => {
     if (e.grade) return;
@@ -2276,7 +2319,7 @@ function score(t){
   }
   if (G.done) return;
   if (G.part && t > G.part.t1 + 0.2) {   // delen slut: om igen (loop) eller resultat
-    if (G.part.loop) { resetRun(); startOrPause(); } else finish();
+    if (G.part.loop) newLap(); else finish();
     return;
   }
   const last = ev[ev.length-1];
@@ -2284,7 +2327,7 @@ function score(t){
   // videon slut före schemat (sista ackordet ringer ut till videons slut): avsluta ändå när vi är förbi sista ackordets start
   else if (!G.done && last && G.mode === 'yt' && player && ytReady && !G.pre && !G.syncing && t > last.start) {
     let ended = false; try { ended = player.getPlayerState() === 0 || ytTime() >= player.getDuration() - 0.25; } catch {}
-    if (ended) finish();
+    if (ended) { if (G.part && G.part.loop) newLap(); else finish(); }
   }
 }
 function hitTest(e){
@@ -2324,7 +2367,7 @@ function finish(failed){
       <div class="row">${suggest ? '<button class="btn primary" id="ovPractice">🎯 Practise ' + esc(parts[pi].name) + '</button>' : ''}<button class="btn${suggest ? '' : ' primary'}" id="ovAgain">Try again</button><button class="btn" id="ovLib">${cur.venue ? 'Back to Career' : 'Back to Library'}</button></div>`;
     $('#overlay').classList.add('on');
     if (suggest) $('#ovPractice').onclick = () => { const entry = cur.entry; $('#overlay').classList.remove('on'); leavePlay(); startPlay(entry, null);
-      setTimeout(() => { $('#part').value = String(pi); $('#speed').value = '0.75'; resetRun(); }, 50); };
+      setTimeout(() => { G.barSel = null; buildPartSel(); $('#part').value = String(pi); $('#speed').value = '0.75'; resetRun(); }, 50); };
     $('#ovAgain').onclick = () => { $('#overlay').classList.remove('on'); resetRun(); };
     $('#ovLib').onclick = () => { $('#overlay').classList.remove('on'); leavePlay(); };
     $('#startBtn').textContent = 'Start';
@@ -2647,19 +2690,129 @@ function drawCursor(t, hitX, pps, rows, yOf, target, H, yStr){
   g2.globalAlpha = 1;
 }
 
+// ── fri vy när låten står still ── Z = {pps, vt}: vt = tiden vid x = 90. null = vanlig vy (150 px/s, strecket vid 90).
+// V = det som visas just nu (glider mot målet). Spelpositionen ändras inte av att man zoomar eller tittar runt.
+const PPS = 150, HITX = 90;
+let Z = null;
+const V = {pps: PPS, x: HITX, snap: true};
+const playing = () => G.running && !G.paused;
+const songEnd = () => tOf(cur.song, cur.song.totalBeats);
+const fitPps = () => Math.min(PPS, Math.max(1, (cv.clientWidth - HITX - 20)/songEnd()));
+function freeView(t){ if (!Z) Z = {pps: V.pps, vt: t - (V.x - HITX)/V.pps}; }
+function clampView(){ Z.vt = Math.max(Math.min(0, Z.vt), Math.min(Math.max(0, songEnd() - (cv.clientWidth - HITX - 20)/Z.pps), Z.vt)); }
+function zoomTo(pps, px){   // tiden under px står kvar
+  const t = songTime(); if (!cur || TM || playing() || G.syncing) return;
+  freeView(t); const T = Z.vt + (px - HITX)/Z.pps;
+  Z.pps = Math.max(fitPps(), Math.min(400, pps)); Z.vt = Math.max(0, T - (px - HITX)/Z.pps); clampView();
+}
+const zoomMid = () => V.x > 0 && V.x < cv.clientWidth ? V.x : cv.clientWidth/2;
+const zoomedOut = () => !!Z && Z.pps <= fitPps()*1.02;
+function toggleFit(){ if (zoomedOut()) Z = null; else { zoomTo(0, HITX); } }
+$('#zOut').onclick = () => zoomTo((Z ? Z.pps : PPS)/1.6, zoomMid());
+$('#zIn').onclick = () => zoomTo((Z ? Z.pps : PPS)*1.6, zoomMid());
+$('#zFit').onclick = toggleFit;
+$('#loopChip').onclick = () => { if (playing()) startOrPause(); setBars(null); };
+function viewTick(t){
+  const pps = Z ? Z.pps : PPS, x = Z ? HITX + (t - Z.vt)*Z.pps : HITX;
+  if (V.snap || (Math.abs(pps - V.pps) < 0.3 && Math.abs(x - V.x) < 0.5)) { V.pps = pps; V.x = x; V.snap = false; }
+  else { V.pps += (pps - V.pps)*0.25; V.x += (x - V.x)*0.25; }
+  const key = [playing() || G.syncing, zoomedOut(), !!Z, G.barSel, G.done, G.theory, $('#lyrBox').style.display].join('|');
+  if (key !== viewTick.key) {
+    viewTick.key = key; const pl = playing() || G.syncing;
+    $('#viewBar').style.bottom = 8 + ($('#lyrBox').style.display === 'block' ? 100 : 0) + (G.theory ? 84 : 0) + 'px';   // ovanför texten och teoribandet
+    $('#viewBar').classList.toggle('play', pl); $('#viewBar').classList.toggle('on', !pl || !!G.barSel);
+    $('#loopChip').style.display = G.barSel ? '' : 'none'; if (G.barSel) $('#loopChip').textContent = `🔁 ${barsTxt(G.barSel)}  ✕`;
+    $('#zFit').textContent = zoomedOut() ? 'Normal' : 'Whole song';
+  }
+}
+// markeringen i taktraden: den som dras just nu, annars vald del
+function selNow(){
+  if (selDrag) return [Math.min(selDrag.a, selDrag.b), Math.max(selDrag.a, selDrag.b)];
+  const p = G.part; return p ? [barAt(cur.song, p.b0), barAt(cur.song, p.b1 - 1e-3)] : null;
+}
+const barX = k => V.x + (tOf(cur.song, Math.min(cur.song.totalBeats, barStart(cur.song, k))) - songTime())*V.pps;
+// taktraden överst: avsnittens namn + taktnummer där de får plats, loopen som ett ljusblått band
+function drawRuler(W, H){
+  const song = cur.song, n = barCount(song), RH = 24, sel = selNow();
+  g2.fillStyle = 'rgba(28,32,39,.85)'; g2.fillRect(0, 0, W, RH);
+  if (sel) {
+    const a = barX(sel[0]), b = barX(sel[1] + 1);
+    g2.fillStyle = 'rgba(79,195,217,.07)'; g2.fillRect(a, RH, b - a, H - RH);
+    g2.fillStyle = 'rgba(79,195,217,.38)'; g2.fillRect(a, 0, b - a, RH);
+    g2.fillStyle = '#7fd3e6'; g2.fillRect(a - 1, 0, 2, H); g2.fillRect(b - 1, 0, 2, H);
+    g2.beginPath(); g2.roundRect(a - 4, 3, 8, RH - 6, 3); g2.roundRect(b - 4, 3, 8, RH - 6, 3); g2.fill();
+  }
+  const first = Math.max(0, barAt(song, bOf(song, songTime() - V.x/V.pps)));
+  const secs = song.sections.map(s => ({x: V.x + (s.time - songTime())*V.pps, txt: secName(s.label), bar: barAt(song, s.beat)})), taken = [];
+  g2.textAlign = 'left'; let used = -1e9;
+  secs.forEach((s, i) => {
+    if (s.x < -300 || s.x > W) return;
+    const no = String(s.bar + 1), next = i + 1 < secs.length ? secs[i + 1].x : W + 999;
+    g2.font = '11px Segoe UI'; const nw = g2.measureText(no).width; g2.font = '13px Segoe UI';
+    let txt = s.txt; const room = next - s.x - 12;
+    if (nw + 5 + g2.measureText(txt).width > room) { while (txt.length > 1 && nw + 5 + g2.measureText(txt + '…').width > room) txt = txt.slice(0, -1); txt = txt.length > 2 ? txt + '…' : ''; }
+    g2.fillStyle = '#4a515c'; g2.fillRect(s.x, 0, 1, RH);
+    if (s.x < used || nw + 4 > room) return;
+    g2.font = '11px Segoe UI'; g2.fillStyle = '#8b929b'; g2.fillText(no, s.x + 5, 16);
+    let end = s.x + 5 + nw;
+    if (txt) { g2.font = '13px Segoe UI'; g2.fillStyle = '#d5d9de'; g2.fillText(txt, end + 5, 16); end += 5 + g2.measureText(txt).width; }
+    used = end + 6; taken.push([s.x - 22, used]);
+  });
+  g2.font = '11px Segoe UI';
+  let step = 1; const w = (barX(first + 8) - barX(first))/8 || 60; while (step*w < 30) step *= 2;
+  for (let k = first; k < n; k++) {
+    const x = barX(k); if (x > W) break; if (x < -30) continue;
+    if (w > 5) { g2.fillStyle = '#3a4049'; g2.fillRect(x, RH - 7, 1, 7); }
+    if (k % step || taken.some(q => x > q[0] && x < q[1])) continue;
+    g2.fillStyle = '#8b929b'; g2.fillText(String(k + 1), x + 5, 16);
+  }
+}
+// utzoomat: ackorden som sammanhängande block och toner som små streck, annars flyter allt ihop
+function drawCompact(t, W, yOf, yStr, hitX, pps, rowH){
+  const ev = cur.song.events, X = s => hitX + (s - t)*pps, bh = Math.max(4, Math.min(16, rowH - 1)), out = [];
+  ev.forEach(e => {
+    if (e.type === 'note') {
+      const x1 = X(e.start), x2 = X(e.end); if (x2 < -5 || x1 > W + 5) return;
+      g2.globalAlpha = e.grade === 'skip' ? 0.5 : 0.95; g2.fillStyle = e.grade === 'Miss' ? '#666' : isHitG(e.grade) ? '#3ccf7a' : STR_COL[e.s - 1];
+      const w = Math.max(2, Math.min(x2 - x1 - 1, 14)), y = yStr(e.s);
+      if (x2 - x1 >= 9) { g2.beginPath(); g2.roundRect(x1, y - 7, w, 14, 3); g2.fill(); g2.fillStyle = '#121417'; g2.font = '700 10px Segoe UI'; g2.textAlign = 'center'; g2.fillText(String(e.fret), x1 + w/2, y + 4); }
+      else g2.fillRect(x1, y - 4, w, 8);
+      return;
+    }
+    const l = out[out.length - 1], g = isHitG(e.grade) ? 'hit' : e.grade || '';
+    if (l && l.chord === e.chord && l.g === g && Math.abs(l.end - e.start) < 0.05) l.end = e.end; else out.push({chord: e.chord, start: e.start, end: e.end, g});
+  });
+  out.forEach(b => {
+    const x1 = X(b.start), x2 = X(b.end) - 1; if (x2 < -5 || x1 > W + 5) return;
+    const y = yOf(b.chord), w = Math.max(1.5, x2 - x1);
+    g2.globalAlpha = b.g === 'skip' ? 0.5 : 0.9; g2.fillStyle = b.g === 'hit' ? '#2e8c57' : b.g === 'Miss' ? '#666' : '#c42f38';
+    g2.beginPath(); g2.roundRect(x1, y - bh/2, w, bh, Math.min(4, w/2, bh/2)); g2.fill();
+    g2.font = '600 12px Segoe UI'; const tw = g2.measureText(b.chord).width;
+    if (tw + 6 <= w && rowH >= 13) { g2.globalAlpha = 1; g2.fillStyle = '#fff'; g2.textAlign = 'left'; g2.fillText(b.chord, Math.max(x1 + 4, Math.min(4, x2 - tw - 3)), y + 4); }
+  });
+  g2.globalAlpha = 1;
+  if (rowH < 13) return;   // låg skärm: raderna är tätare än texten
+  // ackordnamnen i vänsterkanten, eftersom blocken kan vara för smala för text
+  g2.font = '600 12px Segoe UI'; g2.textAlign = 'left';
+  cur.song.chords.forEach(c => { const y = yOf(c), tw = g2.measureText(c).width; g2.fillStyle = 'rgba(12,14,17,.82)'; g2.fillRect(0, y - 9, tw + 10, 18); g2.fillStyle = '#d5d9de'; g2.fillText(c, 5, y + 4); });
+}
+
 function draw(t){
-  const W = cv.clientWidth, H = cv.clientHeight, hitX = TM ? Math.round(W*0.3) : 90, pps = TM ? TM.pps : 150;
+  if (!TM) viewTick(t);
+  const W = cv.clientWidth, H = cv.clientHeight, hitX = TM ? Math.round(W*0.3) : V.x, pps = TM ? TM.pps : V.pps, compact = !TM && pps < 75;
   g2.clearRect(0, 0, W, H);
   const song = cur.song, spb = song.spb;
   const tl = t - hitX/pps, tr = t + (W - hitX)/pps;
   for (let b = Math.floor(bOf(song, tl)); tOf(song, b) <= tr; b++) {
-    if (b < 0 || b > song.totalBeats) continue;
+    if (b < 0) continue; if (b > song.totalBeats) break;
+    if (compact && (!isBar(song, b) || pps*spb*song.beats < 7)) continue;
     const x = hitX + (tOf(song, b) - t)*pps;
     g2.strokeStyle = isBar(song, b) ? '#2b3039' : '#1a1e24'; g2.lineWidth = 1;
     g2.beginPath(); g2.moveTo(x, 24); g2.lineTo(x, H); g2.stroke();
   }
   g2.font = '13px Segoe UI'; g2.fillStyle = '#9aa0a6'; g2.textAlign = 'left';
-  song.sections.forEach(s => { const x = hitX + (s.time - t)*pps; if (x > -100 && x < W) g2.fillText(secName(s.label), x + 4, 16); });
+  if (!TM && !cur.venue) drawRuler(W, H);
+  else song.sections.forEach(s => { const x = hitX + (s.time - t)*pps; if (x > -100 && x < W) g2.fillText(secName(s.label), x + 4, 16); });
   // Layout: ackordrader överst, tabbsträngar under (om låten har toner)
   const rows = song.chords, hasN = song.hasNotes, hasC = rows.length > 0;
   const lyrBoxH = ($('#lyrBox').style.display === 'block') ? 100 : 0;   // plats för textfältet längst ner
@@ -2683,7 +2836,8 @@ function draw(t){
   const ai = ev.findIndex(e => t >= e.start && t < e.end);
   const ni = ev.findIndex(e => e.start > t);
   const focus = ai >= 0 ? ai : ni;
-  ev.forEach((e, i) => {
+  if (compact) drawCompact(t, W, yOf, yStr, hitX, pps, rowH);
+  else ev.forEach((e, i) => {
     const x1 = hitX + (e.start - t)*pps, x2 = hitX + (e.end - t)*pps - 8;
     if (x2 < -20 || x1 > W + 20) return;
     const y = yOf(e.chord);
@@ -3611,22 +3765,99 @@ function seekSet(nt){
   else { G.pausedAt = nt; G.seekMoved = true; }
   G.lastPianoT = null;
 }
+// Taktraden överst: dra = markera takter att loopa, tryck på första och sedan sista takten går också.
+// Två fingrar = zooma. I den fria vyn: dra = titta runt, tryck = flytta spelpositionen dit.
+let selDrag = null, panDrag = null, pinch = null;
+const ptrs = new Map();
+const laneX = e => e.clientX - cv.getBoundingClientRect().left, laneY = e => e.clientY - cv.getBoundingClientRect().top;
+const barOfX = x => Math.max(0, Math.min(barCount(cur.song) - 1, barAt(cur.song, bOf(cur.song, songTime() + (x - V.x)/V.pps))));
+function seekVideo(){
+  if (G.mode === 'yt' && player && ytReady && ytSettings(cur.entry.id).synced) { const st = cur.base.stretch || 1, nt = G.running ? G.pausedAt : G.seekStart; if (nt != null) player.seekTo(Math.max(0, cur.base.offset + nt*st), true); }
+}
 cv.addEventListener('pointerdown', e => {
-  if (TM || !cur || cur.venue || G.syncing || e.button !== 0) return;
-  if (G.done) resetRun();
-  if (G.running && !G.paused) startOrPause();   // pausa först
-  seekDrag = {x: e.clientX, t: songTime()}; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing';
+  if (TM || !cur || G.syncing || e.button !== 0) return;
+  if (cur.venue && playing()) return;   // karriären: bara titta runt i pausen
+  const x = laneX(e), y = laneY(e), touch = e.pointerType !== 'mouse';
+  ptrs.set(e.pointerId, x); cv.setPointerCapture(e.pointerId);
+  if (ptrs.size === 2 && !playing()) {
+    const [a, b] = [...ptrs.values()]; seekDrag = selDrag = panDrag = null; freeView(songTime());
+    pinch = {d: Math.max(20, Math.abs(a - b)), pps: Z.pps, T: Z.vt + ((a + b)/2 - HITX)/Z.pps}; return;
+  }
+  if (ptrs.size > 1) return;
+  const bar = barOfX(x), sel0 = !cur.venue && y < (touch ? 36 : 24) ? selNow() : null, edges = sel0 && [barX(sel0[0]), barX(sel0[1] + 1)];
+  if (!cur.venue) {
+    if (G.done) resetRun();
+    if (playing()) startOrPause();   // pausa först
+  }
+  if (!cur.venue && y < (touch ? 36 : 24)) {
+    const tol = touch ? 16 : 7, wide = edges && edges[1] - edges[0] > tol*2.5;
+    if (wide && Math.abs(x - edges[0]) < tol) selDrag = {a: sel0[1], b: sel0[0], edge: true};
+    else if (wide && Math.abs(x - edges[1]) < tol) selDrag = {a: sel0[0], b: sel0[1], edge: true};
+    else selDrag = {a: bar, b: bar};
+    Object.assign(selDrag, {x0: x, x, moved: false, tap: bar, shift: e.shiftKey});
+    return;
+  }
+  if (Z || cur.venue) { if (Z) panDrag = {x0: x, vt: Z.vt, moved: false}; return; }
+  seekDrag = {x: e.clientX, t: songTime()}; cv.style.cursor = 'grabbing';
 });
 cv.addEventListener('pointermove', e => {
-  if (!seekDrag) { if (!TM && cur && !cur.venue) cv.style.cursor = 'grab'; return; }
-  seekSet(seekDrag.t - (e.clientX - seekDrag.x)/150);
+  if (TM || !cur) return;
+  const x = laneX(e);
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, x);
+  if (pinch) {
+    if (ptrs.size < 2 || !Z) return; const [a, b] = [...ptrs.values()];
+    Z.pps = Math.max(fitPps(), Math.min(400, pinch.pps*Math.max(20, Math.abs(a - b))/pinch.d));
+    Z.vt = pinch.T - ((a + b)/2 - HITX)/Z.pps; clampView(); V.snap = true; return;
+  }
+  if (selDrag) {
+    selDrag.x = x; if (Math.abs(x - selDrag.x0) > 5) selDrag.moved = true;
+    if (selDrag.moved) selDrag.b = selDrag.edge && selDrag.b > selDrag.a ? Math.max(selDrag.a, barOfX(x - 1)) : barOfX(x);
+    return;
+  }
+  if (panDrag) {
+    if (Math.abs(x - panDrag.x0) > 5) panDrag.moved = true;
+    if (panDrag.moved && Z) { Z.vt = panDrag.vt - (x - panDrag.x0)/Z.pps; clampView(); V.snap = true; cv.style.cursor = 'grabbing'; }
+    return;
+  }
+  if (!seekDrag) { cv.style.cursor = cur.venue ? (Z ? 'grab' : '') : laneY(e) < 24 ? 'col-resize' : Z ? 'pointer' : 'grab'; return; }
+  seekSet(seekDrag.t - (e.clientX - seekDrag.x)/V.pps);
 });
-['pointerup', 'pointercancel'].forEach(n => cv.addEventListener(n, () => {
+// dra ut markeringen till kanten: banan rullar vidare
+setInterval(() => {
+  if (!selDrag || !selDrag.moved || !cur) return;
+  const W = cv.clientWidth, d = selDrag.x > W - 30 ? 1 : selDrag.x < 30 ? -1 : 0; if (!d) return;
+  freeView(songTime()); Z.vt += d*12/Z.pps; clampView(); V.x = HITX + (songTime() - Z.vt)*Z.pps; V.pps = Z.pps;
+  selDrag.b = barOfX(selDrag.x);
+}, 30);
+['pointerup', 'pointercancel'].forEach(n => cv.addEventListener(n, e => {
+  ptrs.delete(e.pointerId);
+  if (pinch) { if (!ptrs.size) pinch = null; return; }
+  if (selDrag) {
+    const d = selDrag, was = G.barSel; selDrag = null; if (n === 'pointercancel' || !cur) return;
+    const ord = (a, b) => [Math.min(a, b), Math.max(a, b)];
+    if (d.moved) setBars(ord(d.a, d.b));
+    else if (d.edge) return;
+    else if (was && (d.shift || was[0] === was[1]) && d.tap !== was[0]) setBars([Math.min(was[0], d.tap), Math.max(was[1], d.tap)]);
+    else if (was && was[0] === was[1] && d.tap === was[0]) setBars(null);
+    else setBars([d.tap, d.tap]);
+    seekVideo(); return;
+  }
+  if (panDrag) {
+    const p = panDrag; panDrag = null; cv.style.cursor = '';
+    if (!p.moved && n === 'pointerup' && Z && cur && !cur.venue) { seekSet(Z.vt + (p.x0 - HITX)/Z.pps); V.snap = true; seekVideo(); }
+    return;
+  }
   if (!seekDrag) return; seekDrag = null; cv.style.cursor = 'grab';
-  if (G.mode === 'yt' && player && ytReady && ytSettings(cur.entry.id).synced) { const st = cur.base.stretch || 1, nt = G.running ? G.pausedAt : G.seekStart; if (nt != null) player.seekTo(Math.max(0, cur.base.offset + nt*st), true); }
+  seekVideo();
 }));
 cv.addEventListener('wheel', e => {
-  if (!TM) return; e.preventDefault();
+  if (!TM) {
+    if (!cur || playing() || G.syncing || !$('#scrPlay').classList.contains('active')) return;
+    if (e.ctrlKey) { e.preventDefault(); zoomTo((Z ? Z.pps : PPS)*(e.deltaY < 0 ? 1.15 : 1/1.15), laneX(e)); }
+    else if (Z) { e.preventDefault(); Z.vt += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY)/Z.pps; clampView(); V.snap = true; }
+    return;
+  }
+  e.preventDefault();
   if (e.ctrlKey) { TM.pps = Math.max(30, Math.min(700, TM.pps*(e.deltaY < 0 ? 1.15 : 1/1.15))); return; }
   const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY)/TM.pps*(cur.base.stretch || 1);
   TM.view = Math.max(0, TM.view + d);
@@ -3660,6 +3891,9 @@ addEventListener('keydown', e => {
   else if (TM) return;   // redigeringsläget har egna tangenter (se tmKey)
   else if (e.code === 'KeyT' && !SPEL && player && ytReady && cur.song.events.length) syncNow();
   else if (e.code === 'KeyR') restartRun();
+  else if (e.key === '+' && !e.ctrlKey) $('#zIn').click();
+  else if (e.key === '-' && !e.ctrlKey) $('#zOut').click();
+  else if (e.key === '0' && !e.ctrlKey && !playing()) toggleFit();
   else if (e.code === 'BracketLeft' || e.key === '[') beatShift(-1);
   else if (e.code === 'BracketRight' || e.key === ']') beatShift(1);
 });
