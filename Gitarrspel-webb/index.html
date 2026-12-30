@@ -454,7 +454,7 @@ body.ytTap #stage::after{content:"Tap the video to start";position:absolute;left
     <label class="ic" title="Theory band (like Hooktheory): chords as coloured blocks, same colour = same step in the key (H)"><input type="checkbox" id="theoryOn"><span>🎨</span></label>
     <label class="ic" id="bothL" style="display:none" title="Chords + tabs together (Hard/Expert): chords on top, tab below. Play either one – the riff/melody gives double points."><input type="checkbox" id="bothOn"><span>🎼</span></label>
     <label class="ic" title="Piano: the game plays the chords on piano instead of the video sound (P). Drag in the lane to move, then Start."><input type="checkbox" id="pianoOn"><span>🎹</span></label>
-    <label class="ic" title="Click (metronome)"><input type="checkbox" id="clickOn" checked><span>🥁</span></label>
+    <label class="ic" title="Click: drumsticks count you in, and the metronome when there is no video"><input type="checkbox" id="clickOn" checked><span>🥁</span></label>
     <label class="ic" id="canFailL" title="Can fail – lose the crowd and you lose the song"><input type="checkbox" id="canFail" checked><span>💀</span></label>
     <label class="ic" title="Timed lyrics from lrclib.net – in time when you play along with YouTube and the sync is set"><input type="checkbox" id="lyrOn" checked><span>📝</span></label>
     <!-- öppen tills låten har en synkad video, sedan ihopfälld -->
@@ -1827,6 +1827,36 @@ function click(when, accent){
   o.connect(g).connect(actx.destination);
   o.start(when); o.stop(when + 0.05);
 }
+// trumpinnar mot varandra (inräkningen): korta träklanger + anslagsbrus, färdigräknat en gång
+let stickBuf = null;
+function stick(when){
+  if (!$('#clickOn').checked) return;
+  if (!stickBuf) {
+    const sr = actx.sampleRate, n = Math.round(sr*0.12); stickBuf = actx.createBuffer(1, n, sr); const d = stickBuf.getChannelData(0);
+    let top = 0;
+    for (let i = 0; i < n; i++) { const x = i/sr;
+      d[i] = Math.sin(2*Math.PI*1780*x)*Math.exp(-x/0.014) + 0.75*Math.sin(2*Math.PI*2630*x + 0.6)*Math.exp(-x/0.010) + 0.45*Math.sin(2*Math.PI*4150*x + 1.1)*Math.exp(-x/0.006) + 0.6*(Math.random()*2 - 1)*Math.exp(-x/0.0018);
+      top = Math.max(top, Math.abs(d[i])); }
+    for (let i = 0; i < n; i++) d[i] /= top;
+  }
+  const b = actx.createBufferSource(), g = actx.createGain();
+  b.buffer = stickBuf; b.playbackRate.value = 0.985 + Math.random()*0.03; g.gain.value = 0.8;   // aldrig två exakt lika slag
+  b.connect(g).connect(actx.destination); b.start(when);
+}
+// inräkning: takten före starten, ett slag per taktslag. G.cnt = {b0: första slaget, n: antal slag, i: nästa}
+function setCount(b0){ const s = cur.song, k = barAt(s, b0), n = Math.max(1, Math.round(barStart(s, k) - barStart(s, k - 1))); G.cnt = {b0, n, i: 0, at: performance.now()}; return tOf(s, b0 - n); }
+// strax efter ett hopp kan spelaren rapportera den gamla tiden: räkna varken slag, träffar eller missar då
+const staleT = t => !!G.jump && performance.now() - G.jump.at < 4000 && t - G.jump.ts > (performance.now() - G.jump.at)/1000*G.speed + 0.5;
+function countTick(t){
+  const c = G.cnt; if (!c || !G.running || G.paused || G.syncing || c.i >= c.n) return;
+  if (G.mode === 'yt' && !G.pre) { try { if (player.getPlayerState() !== 1) return; } catch { return; } }   // videon har inte börjat gå än
+  if (staleT(t)) return;
+  while (c.i < c.n) {
+    const d = tOf(cur.song, c.b0 - c.n + c.i) - t; if (d > 0.12*G.speed) break;
+    if (d > -0.08*G.speed) stick(actx.currentTime + Math.max(0, d/G.speed));
+    c.i++;
+  }
+}
 function refTone(midi){
   ensureCtx();
   const f = 440*Math.pow(2, (midi - 69)/12), t = actx.currentTime;
@@ -2168,7 +2198,7 @@ $('#level').onchange = () => {
 
 function resetRun(){
   clearTimeout(G.syncTimer); clearTimeout(G.preTimer);
-  Object.assign(G, {running:false, paused:false, syncing:false, pre:false, score:0, hits:0, judged:0, streak:0, fb:null, done:false, crowd:60, lives:3, zeroSince:null, onsets:[], onDirs:[],
+  Object.assign(G, {running:false, paused:false, cnt:null, jump:null, syncing:false, pre:false, score:0, hits:0, judged:0, streak:0, fb:null, done:false, crowd:60, lives:3, zeroSince:null, onsets:[], onDirs:[],
     canFail: !!cur.venue});
   G.part = cur.venue ? null : curPart();   // öva en del: ackord utanför delen räknas inte
   cur.song.events.forEach(e => { e.firstHit = null; e.grade = G.part && !(e.startB >= G.part.b0 - 1e-6 && e.startB < G.part.b1 - 1e-6) ? 'skip' : null; });
@@ -2212,8 +2242,9 @@ function startOrPause(){
   if (!G.running && utanfor(G.seekStart)) G.seekStart = null;
   if (!G.running || G.paused) Z = null;   // tillbaka till vanlig vy när låten går
   if (!G.running) {
-    // inräkning: 3 s, men bara en takt (1–3 s) mellan varven när markerade takter loopas
-    const lead = G.lap && G.part && G.part.bars ? Math.max(1, Math.min(3, G.part.t0 - tOf(cur.song, barStart(cur.song, barAt(cur.song, G.part.b0) - 1)))) : 3;
+    // inräkning med trumpinnar: en takt. Första starten har minst 3 s, så att man hinner till gitarren; varven bara takten.
+    const fromT = G.seekStart != null ? G.seekStart : G.part ? G.part.t0 : 0;
+    const lead = Math.max(G.lap && G.part && G.part.bars || G.seekStart != null ? 1 : 3, fromT - setCount(G.seekStart != null ? Math.round(bOf(cur.song, fromT)) : G.part ? G.part.b0 : 0) + 0.5);   // + en halv sekund så att videon hinner komma i gång före första slaget
     G.mode = $('#mode').value; G.speed = parseFloat($('#speed').value);
     G.running = true; G.paused = false;
     if (G.mode === 'yt' && player && ytReady) {
@@ -2226,7 +2257,7 @@ function startOrPause(){
         G.syncTimer = setTimeout(() => { if (G.syncing && G.running && !G.paused) player.playVideo(); }, 3000);
       } else {
         const st = cur.base.stretch || 1, tv0 = -cur.base.offset/st;   // schematid när videon är på 0 s
-        const ts = G.seekStart != null ? G.seekStart - 1 : (G.part ? G.part.t0 : 0) - lead;   // 3 s nedräkning före låten/delen (1 s efter dra)
+        const ts = fromT - lead; G.jump = {at: performance.now(), ts};
         if (tv0 > ts) {
           // videon börjar för sent för en hel 3-2-1: räkna ner med klockan och starta videon från 0 när den ska in
           player.seekTo(0, true); player.pauseVideo();
@@ -2238,7 +2269,7 @@ function startOrPause(){
         }
       }
     } else {
-      G.mode = 'metro'; G.t0 = G.seekStart != null ? G.seekStart - 1 : (G.part ? G.part.t0 : 0) - lead; G.clockStart = actx.currentTime + 0.05;
+      G.mode = 'metro'; G.t0 = fromT - lead; G.clockStart = actx.currentTime + 0.05;
       G.nextBeat = Math.ceil(bOf(cur.song, G.t0));
     }
     G.seekStart = null; pianoMute();
@@ -2265,16 +2296,16 @@ function scheduleClicks(t){
   while (tOf(cur.song, G.nextBeat) < t + 0.25) {
     const bt = tOf(cur.song, G.nextBeat);
     const when = G.clockStart + (bt - G.t0) / G.speed;
-    if (when >= actx.currentTime - 0.01) click(when, isBar(cur.song, G.nextBeat));
+    if (when >= actx.currentTime - 0.01 && !(G.cnt && G.nextBeat < G.cnt.b0)) click(when, isBar(cur.song, G.nextBeat));
     G.nextBeat++;
   }
 }
 
-function newLap(){   // nästa varv i loopen; spelaren kan rapportera den gamla tiden en stund efter hoppet (se score)
-  resetRun(); G.lap = true; startOrPause(); G.lap = false; G.lapAt = performance.now();
+function newLap(){   // nästa varv i loopen
+  resetRun(); G.lap = true; startOrPause(); G.lap = false;
 }
 function score(t){
-  if (G.lapAt) { if (G.part && t > G.part.t1 - 0.05 && performance.now() - G.lapAt < 3000) return; G.lapAt = 0; }
+  if (staleT(t)) return;
   const ev = cur.song.events, cfg = LEVEL_CFG[cur.song.level];
   ev.forEach((e, i) => {
     if (e.grade) return;
@@ -2902,12 +2933,12 @@ function draw(t){
       g2.fillText(`First chord: ${cur.song.events.length ? cur.song.events.slice().sort((a, b) => a.start - b.start)[0].chord || "first note" : "–"} · then the song restarts in time · T again at the chorus fixes the tempo`, W/2, H/2 + 18);
     }
     g2.textBaseline = 'alphabetic';
-  } else if (G.running && t < 0 && t > -3.05) {
+  } else if (G.running && G.cnt && bOf(song, t) >= G.cnt.b0 - G.cnt.n && bOf(song, t) < G.cnt.b0) {   // 1 2 3 4 i takt med pinnarna
     g2.fillStyle = '#fff'; g2.font = '700 110px Segoe UI'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
-    g2.fillText(String(Math.ceil(-t)), W/2, H/2); g2.textBaseline = 'alphabetic';
+    g2.fillText(String(Math.floor(bOf(song, t) - G.cnt.b0 + G.cnt.n + 1e-6) + 1), W/2, H/2); g2.textBaseline = 'alphabetic';
   } else if (!G.running && !G.done) {
     g2.fillStyle = '#9aa0a6'; g2.font = '18px Segoe UI'; g2.textAlign = 'center';
-    g2.fillText('Press Start (or Space) – countdown 3, 2, 1', W/2, H - 20);
+    g2.fillText('Press Start (or Space) – the drumsticks count you in', W/2, H - 20);
   }
   const nextChange = focus >= 0 ? ev.slice(focus + 1).find(e => e.chord !== ev[focus].chord) : null;
   renderDiagrams(ev[focus], nextChange, ev, focus);
@@ -4010,6 +4041,7 @@ function loop(){
     // anslag (slag på strängarna) – visas på slagsegmenten
     if (G.running && !G.paused && det.onset && (!G.onsets.length || t - G.onsets[G.onsets.length-1] > 0.08)) { G.onsets.push(t); G.onDirs = G.onDirs || []; G.onDirs.push(det.dir || null); if (G.onsets.length > 64) { G.onsets.shift(); G.onDirs.shift(); } }
     if (G.running && !G.paused && !G.syncing) score(t);
+    countTick(songTime());
     draw(t);
     const dirTxt = det.dir && performance.now() - (det.dirAt || 0) < 600 ? (det.dir === 'D' ? ' ↓' : ' ↑') : '';
     $('#sHear').textContent = (cur.song.hasNotes && det.pitch != null ? noteName(Math.round(det.pitch)) + ' · ' + det.best : det.best) + dirTxt;
